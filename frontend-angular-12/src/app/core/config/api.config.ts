@@ -1,9 +1,12 @@
 /**
  * Base URL del backend REST de la clínica (Spring Boot).
- * Descubrimiento 4 canales: 1) memoria (localStorage saas_api_base) ->
+ * En la SPA servida por Spring bajo /app/ el default es /api/v1 relativo al
+ * mismo origen: la URL del servidor puede cambiar sin build ni re-login.
+ * Fuera de ese contexto (web local/ng serve) se conserva el descubrimiento
+ * 4 canales: 1) memoria (localStorage saas_api_base) ->
  * 2) matriz 8001-8010 + 8100-8900 step 100 en 192.68.1.2 (+ localhost para simular) ->
  * 3) QR (GET /api/v1/server/qr) -> 4) manual (diálogo IP:puerto).
- * El valor se resuelve en runtime; API_BASE es solo el default para build.
+ * ?apiBase= y localStorage siguen siendo override; API_BASE es el default.
  */
 const STORAGE_KEY = 'saas_api_base';
 
@@ -18,11 +21,21 @@ export const MATRIZ_PUERTOS = [
 ];
 
 /**
- * Fallback del build: solo se usa cuando el descubrimiento aun no corrio y no
- * hay `saas_api_base` persistida. Se deriva del primer puerto de la matriz para
- * que no pueda divergir de lo que la app realmente sondea.
+ * Fallback por defecto: bajo /app/ es relativo al mismo origen; en contexto
+ * local/ng serve se deriva del primer puerto de la matriz para que no diverja
+ * de lo que la app realmente sondea.
  */
-const DEFAULT_BASE = `http://localhost:${MATRIZ_PUERTOS[0]}/api/v1`;
+function basePorDefecto(): string {
+  try {
+    const path = window.location.pathname;
+    if (path === '/app' || path.startsWith('/app/')) {
+      return '/api/v1';
+    }
+  } catch { /* sin window o URL rara: modo local */ }
+  return `http://localhost:${MATRIZ_PUERTOS[0]}/api/v1`;
+}
+
+const DEFAULT_BASE = basePorDefecto();
 
 function readStored(): string | null {
   try { return localStorage.getItem(STORAGE_KEY); } catch { return null; }
