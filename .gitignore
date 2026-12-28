@@ -37,6 +37,7 @@ HANDOFF.md
 /spring_backend/run_backend.bat
 /spring_backend/src/main/resources/application-local.yaml
 /spring_backend/backups/
+/spring_backend/src/main/resources/static
 # Respaldos generados en la raiz: BACKUP_DIR=./backups es relativo al CWD del jar
 /backups/
 
