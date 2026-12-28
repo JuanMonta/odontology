@@ -38,7 +38,8 @@ export interface Usuario {
   odontologoCodigo?: string | null; // ficha profesional vinculada (ODO-001)
   email?: string | null;            // correo corporativo opcional
   debeCambiarClave?: boolean;       // force password change on next login (reset por admin)
-}
+    perms?: string[];                        // permisos RBAC efectivos (cookie/sesión)
+  }
 
 export interface UsuarioDraft {
   username: string;

@@ -6,7 +6,7 @@ import { FormsModule } from '@angular/forms';
 import { AppRoutingModule } from './app-routing.module';
 import { AppComponent } from './app.component';
 import { MainLayoutModule } from './layouts/main-layout/main-layout.module';
-import { JwtInterceptor } from './core/auth/jwt.interceptor';
+import { WebClientInterceptor } from './core/auth/web-client.interceptor';
 import { AuthErrorInterceptor } from './core/auth/auth-error.interceptor';
 import { ReauthModalComponent } from './core/auth/reauth-modal/reauth-modal.component';
 import { ReconexionInterceptor } from './core/services/reconexion.interceptor';
@@ -28,10 +28,11 @@ import { ThemeService } from './core/services/theme.service';
   ],
   providers: [
     // Primero en la cadena: ante un corte de red (status 0) busca el servidor en
-    // la subred, reescribe la URL y reintenta UNA vez. Va antes de Jwt/AuthError
-    // para que el reintento vuelva a pasar por ellos (token nuevo, 401, etc.).
+    // la subred, reescribe la URL y reintenta UNA vez. Va antes de
+        // WebClient/AuthError para que el reintento vuelva a pasar por ellos
+        // (cabecera web, 401, etc.).
     { provide: HTTP_INTERCEPTORS, useClass: ReconexionInterceptor, multi: true },
-    { provide: HTTP_INTERCEPTORS, useClass: JwtInterceptor, multi: true },
+    { provide: HTTP_INTERCEPTORS, useClass: WebClientInterceptor, multi: true },
     { provide: HTTP_INTERCEPTORS, useClass: AuthErrorInterceptor, multi: true },
     // Tema visual: instancia el servicio al arrancar para que lea el tema del
     // operador en cuanto inicia sesion. El atributo data-theme ya viene puesto

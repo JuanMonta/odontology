@@ -19,8 +19,8 @@ interface TypingEvent {
 }
 
 /**
- * Canal STOMP en vivo del chat (SockJS → Spring /ws con handshake JWT por
- * query param). Difunde transmisiones nuevas, el indicador de escritura, la
+ * Canal STOMP en vivo del chat (SockJS → Spring /ws con handshake por
+ * cookie HttpOnly). Difunde transmisiones nuevas, el indicador de escritura, la
  * presencia del personal del consultorio y los mensajes de la bandeja
  * (topic {@code /topic/messages}). La persistencia siempre la hace el backend.
  *
@@ -62,10 +62,10 @@ export class ChatSocketService implements OnDestroy {
 
   conectar(): void {
     this.clients++;
-    if (this.clients > 1 || this.client.active || !this.auth.token) {
-      return;
-    }
-    this.client.webSocketFactory = () => new SockJS(`${wsBase()}?token=${encodeURIComponent(this.auth.token!)}`);
+    if (this.clients > 1 || this.client.active || !this.auth.isLoggedIn()) {
+          return;
+        }
+        this.client.webSocketFactory = () => new SockJS(wsBase());
     this.client.onConnect = () => {
       this.connected$.next(true);
       this.client.subscribe('/topic/presencia', (msg: IMessage) => {

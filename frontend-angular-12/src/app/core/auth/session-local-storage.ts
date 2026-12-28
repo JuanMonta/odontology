@@ -7,6 +7,15 @@
 
 const CLAVES_SESION = ['sas_odonto_jwt', 'sas_odonto_usuario'];
 
+/** Limpia el JWT legacy de sesiones anteriores (el nuevo viaja en cookie HttpOnly). */
+export function limpiarTokenLegacy(): void {
+  try {
+    localStorage.removeItem('sas_odonto_jwt');
+  } catch {
+    // almacenamiento no disponible
+  }
+}
+
 /** Prefijos de los borradores de formulario. */
 const PREFIJOS_BORRADOR = [
   'saas.clinica.patient-form.draft',

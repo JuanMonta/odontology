@@ -1,5 +1,7 @@
 package api.dto;
 
+import java.util.List;
+
 public record UsuarioDto(
         String id,
         String code,
@@ -11,5 +13,6 @@ public record UsuarioDto(
         String phone,
         String odontologoCodigo,
         String email,
-        Boolean debeCambiarClave) {
+        Boolean debeCambiarClave,
+        List<String> perms) {
 }

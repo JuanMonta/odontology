@@ -2,12 +2,14 @@ package api.config;
 
 import api.entities.Usuario;
 import api.repositories.UsuarioRepository;
+import api.security.CookieAuth;
 import api.security.JwtUtil;
 import api.services.SesionService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.server.ServerHttpRequest;
 import org.springframework.http.server.ServerHttpResponse;
+import org.springframework.http.server.ServletServerHttpRequest;
 import org.springframework.messaging.Message;
 import org.springframework.messaging.MessageChannel;
 import org.springframework.messaging.simp.config.ChannelRegistration;
@@ -20,7 +22,7 @@ import org.springframework.web.socket.config.annotation.EnableWebSocketMessageBr
 import org.springframework.web.socket.config.annotation.StompEndpointRegistry;
 import org.springframework.web.socket.config.annotation.WebSocketMessageBrokerConfigurer;
 import org.springframework.web.socket.server.HandshakeInterceptor;
-import org.springframework.web.util.UriComponentsBuilder;
+import org.springframework.web.socket.config.annotation.WebSocketMessageBrokerConfigurer;
 
 import java.util.List;
 import java.util.Map;
@@ -105,11 +107,10 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
             @Override
             public boolean beforeHandshake(ServerHttpRequest request, ServerHttpResponse response,
                                            WebSocketHandler wsHandler, Map<String, Object> attributes) {
-                String token = UriComponentsBuilder.fromUri(request.getURI())
-                        .build().getQueryParams().getFirst("token");
-                if (token == null || token.isBlank()) {
-                    return false;
-                }
+                String token = tokenFrom(request);
+                                if (token == null || token.isBlank()) {
+                                    return false;
+                                }
                 try {
                     Map<String, Object> claims = jwtUtil.parse(token);
                     String codigo = (String) claims.get("sub");
@@ -127,8 +128,15 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
                 }
             }
 
-            @Override
-            public void afterHandshake(ServerHttpRequest request, ServerHttpResponse response,
+            private String tokenFrom(ServerHttpRequest request) {
+                    if (request instanceof ServletServerHttpRequest servlet) {
+                        return CookieAuth.token(servlet.getServletRequest());
+                    }
+                    return null;
+                }
+
+                @Override
+                public void afterHandshake(ServerHttpRequest request, ServerHttpResponse response,
                                        WebSocketHandler wsHandler, Exception exception) {
             }
         };

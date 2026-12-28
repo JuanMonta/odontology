@@ -3,33 +3,30 @@ import { BehaviorSubject, Observable } from 'rxjs';
 import { map } from 'rxjs/operators';
 import { Usuario, UsuarioRol } from '../models/usuario.model';
 import { AuthApiService } from '../../features/auth/services/auth-api.service';
-import { borradorKey, limpiarDatosDeSesion } from './session-local-storage';
+import { borradorKey, limpiarDatosDeSesion, limpiarTokenLegacy } from './session-local-storage';
 
-const TOKEN_KEY = 'sas_odonto_jwt';
 const USER_KEY = 'sas_odonto_usuario';
 
 /**
- * Fuente única de la sesión activa. El token viaja en localStorage y en cada
- * petición vía {@link JwtInterceptor}; al desloguear se limpia todo y la app
- * vuelve al muelle de login.
+ * Fuente única de la sesión activa. El JWT viaja en la cookie HttpOnly
+ * {@code SAAS_SESSION} y no se expone al JavaScript; el usuario se mantiene en
+ * memoria y en localStorage solo la ficha de UI (sin token). Al desloguear se
+ * limpia todo y la app vuelve al muelle de login.
  */
 @Injectable({ providedIn: 'root' })
 export class AuthStore {
-  private readonly token$ = new BehaviorSubject<string | null>(this.readToken());
   private readonly user$ = new BehaviorSubject<Usuario | null>(this.readUser());
 
-  constructor(private readonly authApi: AuthApiService) {}
+  constructor(private readonly authApi: AuthApiService) {
+    limpiarTokenLegacy();
+  }
 
   get usuario(): Usuario | null {
     return this.user$.getValue();
   }
 
-  get token(): string | null {
-    return this.token$.getValue();
-  }
-
   isLoggedIn(): boolean {
-    return !!this.token && !!this.user$.getValue();
+    return !!this.user$.getValue();
   }
 
   usuario$(): Observable<Usuario | null> {
@@ -40,19 +37,9 @@ export class AuthStore {
     return this.user$.pipe(map(u => !!u && u.role === 'administrador'));
   }
 
-  /** Permisos RBAC del JWT (claim `perms`, separado por espacios). */
+  /** Permisos RBAC de la sesión (vienen del usuario en el login o /me). */
   permisos(): string[] {
-    const token = this.token;
-    if (!token) {
-      return [];
-    }
-    try {
-      const payload = JSON.parse(atob(token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')));
-      const raw = String(payload.perms || '').trim();
-      return raw ? raw.split(/\s+/) : [];
-    } catch {
-      return [];
-    }
+    return this.user$.getValue()?.perms ?? [];
   }
 
   tienePermiso(permiso: string): boolean {
@@ -70,53 +57,48 @@ export class AuthStore {
 
   async login(username: string, password: string): Promise<void> {
     const res = await this.authApi.login(username, password).toPromise();
-    localStorage.setItem(TOKEN_KEY, res.token);
-    this.token$.next(res.token);
-    // Enriquece con la ficha vinculada (odontologoCodigo) vía /me.
+    // Enriquece con la ficha vinculada (odontologoCodigo) vía /me; la cookie
+    // HttpOnly ya fue creada por el backend.
+    let user: Usuario;
     try {
       const me = await this.authApi.me().toPromise();
-      localStorage.setItem(
-        USER_KEY,
-        JSON.stringify({
-          id: me?.id ?? null,
-          code: me?.code ?? res.code,
-          username: me?.username ?? res.username,
-          name: me?.name ?? res.name,
-          role: me?.role ?? res.role,
-          odontologoCodigo: me?.odontologoCodigo ?? null,
-          email: me?.email ?? null,
-          debeCambiarClave: me?.debeCambiarClave ?? false
-        })
-      );
+      user = {
+        ...me,
+        perms: me.perms?.length ? me.perms : res.perms,
+        debeCambiarClave: me.debeCambiarClave ?? false
+      };
     } catch {
-      localStorage.setItem(
-        USER_KEY,
-        JSON.stringify({
-          id: null,
-          code: res.code,
-          username: res.username,
-          name: res.name,
-          role: res.role,
-          odontologoCodigo: null,
-          email: null,
-          debeCambiarClave: false
-        })
-      );
+      user = {
+        id: res.code,
+        code: res.code,
+        username: res.username,
+        name: res.name,
+        role: res.role,
+        status: 'activo',
+        lastAccess: '',
+        phone: '',
+        odontologoCodigo: null,
+        email: null,
+        debeCambiarClave: false,
+        perms: res.perms
+      };
     }
-    this.user$.next(this.readUser());
+    localStorage.setItem(USER_KEY, JSON.stringify(user));
+    this.user$.next(user);
+    limpiarTokenLegacy();
   }
 
   logout(): void {
     limpiarDatosDeSesion();
-    this.token$.next(null);
     this.user$.next(null);
   }
 
-  /** Salida completa: invalida la sesión en el servidor y limpia el cliente. */
-  salir(): void {
-    const t = this.token;
-    if (t) {
-      this.authApi.logout().toPromise().catch(() => undefined);
+  /** Salida completa: invalida la sesión en el servidor (cookie) y limpia el cliente. */
+async salir(): Promise<void> {
+    try {
+      await this.authApi.logout().toPromise();
+    } catch {
+      // La sesión puede ya no existir; igual se limpia el cliente.
     }
     this.logout();
   }
@@ -124,10 +106,6 @@ export class AuthStore {
   refrescar(usuario: Usuario): void {
     localStorage.setItem(USER_KEY, JSON.stringify(usuario));
     this.user$.next(usuario);
-  }
-
-  private readToken(): string | null {
-    return localStorage.getItem(TOKEN_KEY);
   }
 
   private readUser(): Usuario | null {
@@ -148,7 +126,8 @@ export class AuthStore {
         phone: '',
         odontologoCodigo: parsed.odontologoCodigo ?? null,
         email: parsed.email ?? null,
-        debeCambiarClave: parsed.debeCambiarClave ?? false
+        debeCambiarClave: parsed.debeCambiarClave ?? false,
+        perms: Array.isArray(parsed.perms) ? parsed.perms : []
       };
     } catch {
       return null;

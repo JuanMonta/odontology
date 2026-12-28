@@ -201,12 +201,16 @@ export class MainLayoutComponent {
     this.close();
   }
 
-  onLogout(): void {
-    this.close();
-    this.auth.salir();
-    // Recarga completa: descarta las cachés de los servicios singleton y cierra el WebSocket.
-    window.location.assign(APP_ROUTES.login);
-  }
+  async onLogout(): Promise<void> {
+      this.close();
+      // Esperar el 204 del backend es imprescindible: si se navega antes, el
+      // navegador aborta el XHR y la cookie HttpOnly queda huérfana (el siguiente
+      // cargar de /app/** recibiría 401 en los static assets).
+      await this.auth.salir();
+      // Recarga completa: descarta las cachés de los servicios singleton y cierra el WebSocket.
+      // La SPA web se monta en /app/; /login (sin prefijo) no existe en el servidor.
+      window.location.assign('/app/login');
+    }
 
   private startChatPoll(): void {
     this.stopChatPoll();

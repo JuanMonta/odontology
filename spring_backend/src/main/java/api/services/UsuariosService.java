@@ -515,8 +515,17 @@ public class UsuariosService {
                 u.getTelefono(),
                 u.getOdontologoCodigo(),
                 u.getEmail(),
-                Boolean.TRUE.equals(u.getDebeCambiarClave()));
-    }
+                                Boolean.TRUE.equals(u.getDebeCambiarClave()),
+                                permisosDeDto(u));
+                    }
+
+                    private List<String> permisosDeDto(Usuario u) {
+                        List<String> perms = permisosDeRol(u.getRol());
+                        if (perms.contains("SUPER_ADMIN")) {
+                            perms = listPermisos().stream().map(PermisoDto::codigo).toList();
+                        }
+                        return perms;
+                    }
 
     /** Correo opcional; se normaliza a minúsculas y se valida el formato. */
     static String normalizarEmail(String email) {

@@ -17,10 +17,10 @@ import { ReauthService } from './reauth.service';
 
 /**
  * Ante 401 (sesión vencida o inválida) abre el prompt de reinicio de sesión en
- * lugar de navegar: la vista queda viva detrás del difuminado para no perder el
- * registro sin guardar. Si el usuario re-ingresa, la petición original se
- * re-dispara (con el token nuevo vía cadena de interceptores); si cancela, se
- * limpia la sesión y se vuelve al login.
+  * lugar de navegar: la vista queda viva detrás del difuminado para no perder el
+  * registro sin guardar. Si el usuario re-ingresa, la petición original se
+  * re-dispara (la cookie HttpOnly viaja automática); si cancela, se limpia la
+  * sesión y se vuelve al login.
  */
 @Injectable()
 export class AuthErrorInterceptor implements HttpInterceptor {
@@ -63,13 +63,15 @@ export class AuthErrorInterceptor implements HttpInterceptor {
   }
 
   private bouncePorReemplazo(err: HttpErrorResponse): Observable<HttpEvent<unknown>> {
-    this.redirigidoPorReemplazo = true;
-    this.auth.logout();
-    const cuando = (err.error as { reemplazadaEn?: string })?.reemplazadaEn ?? '';
-    const q = cuando ? `&cuando=${encodeURIComponent(cuando)}` : '';
-    window.location.assign(`${APP_ROUTES.login}?motivo=reemplazada${q}`);
-    return throwError(err);
-  }
+      this.redirigidoPorReemplazo = true;
+      void this.auth.salir().then(() => {
+        const cuando = (err.error as { reemplazadaEn?: string })?.reemplazadaEn ?? '';
+        const q = cuando ? `&cuando=${encodeURIComponent(cuando)}` : '';
+        // La SPA web se monta en /app/; /login (sin prefijo) no existe en el servidor.
+        window.location.assign(`/app/login?motivo=reemplazada${q}`);
+      });
+      return throwError(err);
+    }
 
   private relogin(req: HttpRequest<unknown>, err: HttpErrorResponse): Observable<HttpEvent<unknown>> {
     const id = req.urlWithParams;
@@ -80,18 +82,16 @@ export class AuthErrorInterceptor implements HttpInterceptor {
       mergeMap(resultado => {
         this.promptAbierto.delete(id);
         if (resultado === 'ok') {
-          // Re-entra por HttpClient: JwtInterceptor adjunta el token renovado.
-          return this.http.request(req.method, req.url, {
+          // Re-entra por HttpClient: la cookie HttpOnly viaja automática.
+                    return this.http.request(req.method, req.url, {
             body: req.body,
             params: req.params,
             headers: req.headers,
             responseType: req.responseType as 'json' | 'text' | 'arraybuffer' | 'blob'
           });
         }
-        this.auth.logout();
-        // Recarga completa: descarta cachés de singleton y cierra el WebSocket.
-        window.location.assign(APP_ROUTES.login);
-        return throwError(err);
+        this.auth.salir().then(() => window.location.assign('/app/login'));
+                return throwError(err);
       })
     );
   }

@@ -4,22 +4,26 @@ import api.dto.AuthLoginDto;
 import api.dto.AuthResponseDto;
 import api.entities.Usuario;
 import api.repositories.UsuarioRepository;
+import api.security.CookieAuth;
 import api.security.JwtUtil;
 import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.bcrypt.BCrypt;
 import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.util.List;
 import java.util.UUID;
 
 /**
  * Autenticación por usuario y contraseña (tabla {@code usuarios}). Emite un JWT
- * HS256 firmado con el secreto de {@code application.yaml}; el token es lo que
- * autoriza los endpoints de chat y el handshake WebSocket. Cada login abre una
- * sesión única por usuario (tabla {@code usuario_sesion}) que reemplaza la
- * anterior.
+ * HS256 firmado con el secreto de {@code application.yaml}; el token viaja en
+ * la cookie HttpOnly {@code SAAS_SESSION} y, para clientes no navegador que no
+ * envían la marca web, también puede devolverse en el body del login. Cada login
+ * abre una sesión única por usuario (tabla {@code usuario_sesion}) que reemplaza
+ * la anterior.
  */
 @Service
 @RequiredArgsConstructor
@@ -31,7 +35,8 @@ public class AuthService {
     private final LoginThrottleService loginThrottle;
     private final SesionService sesionService;
 
-    public AuthResponseDto login(AuthLoginDto login, HttpServletRequest request) {
+    public AuthResponseDto login(AuthLoginDto login, HttpServletRequest request,
+                                HttpServletResponse response) {
         String username = login.username() == null ? "" : login.username().trim();
         if (loginThrottle.estaBloqueado(username)) {
             throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS,
@@ -55,7 +60,7 @@ public class AuthService {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "DEBE_CAMBIAR_CLAVE");
         }
         // Permisos efectivos RBAC: SUPER_ADMIN implica el catálogo completo.
-        java.util.List<String> perms = usuariosService.permisosDeRol(usuario.getRol());
+        List<String> perms = usuariosService.permisosDeRol(usuario.getRol());
         if (perms.contains("SUPER_ADMIN")) {
             perms = usuariosService.listPermisos().stream().map(api.dto.PermisoDto::codigo).toList();
         }
@@ -68,27 +73,30 @@ public class AuthService {
         sesionService.reemplazar(usuario.getCodigo(), jti,
                 request == null ? null : request.getRemoteAddr(),
                 request == null ? null : truncar(request.getHeader("User-Agent"), 255));
+        // La cookie es la que usa el navegador para las llamadas y el handshake
+        // WS; el SPA no debe leerla ni almacenar el token en localStorage.
+        CookieAuth.add(response, CookieAuth.session(token, request.isSecure()));
         return new AuthResponseDto(
                 token, usuario.getCodigo(), usuario.getUsername(), usuario.getNombre(),
-                usuario.getRol());
+                usuario.getRol(), perms);
     }
 
-    /** Logout: cierra la sesión activa si el {@code jti} aún es el vigente. */
-    public void logout(String bearerToken) {
-        if (bearerToken == null || bearerToken.isBlank()) {
-            return;
-        }
-        try {
-            java.util.Map<String, Object> claims = jwtUtil.parse(
-                    bearerToken.startsWith("Bearer ") ? bearerToken.substring(7) : bearerToken);
-            String codigo = (String) claims.get("sub");
-            String jti = (String) claims.get("jti");
-            if (codigo != null && jti != null && !jti.isBlank()) {
-                sesionService.cerrar(codigo, jti);
+    /** Logout: cierra la sesión activa si el jti aún es el vigente y borra la cookie. */
+    public void logout(HttpServletRequest request, HttpServletResponse response) {
+        String token = CookieAuth.token(request);
+        if (token != null && !token.isBlank()) {
+            try {
+                java.util.Map<String, Object> claims = jwtUtil.parse(token);
+                String codigo = (String) claims.get("sub");
+                String jti = (String) claims.get("jti");
+                if (codigo != null && jti != null && !jti.isBlank()) {
+                    sesionService.cerrar(codigo, jti);
+                }
+            } catch (Exception ignored) {
+                // Token inválido o vencido: el logout es best-effort (204 igualmente).
             }
-        } catch (Exception ignored) {
-            // Token inválido o vencido: el logout es best-effort (204 igualmente).
         }
+        CookieAuth.add(response, CookieAuth.clear(request.isSecure()));
     }
 
     private static String truncar(String valor, int max) {

@@ -23,13 +23,14 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 
 /**
- * Valida el {@code Authorization: Bearer <jwt>} de cada petición y, si es
- * válido, deja el usuario cargado en el SecurityContext. Además verifica la
- * sesión activa (tabla {@code usuario_sesion}): si el {@code jti} del token no
- * es el vigente (la cuenta se usó desde otra estación), responde
- * {@code 401 SESION_REEMPLAZADA} y el front del equipo reemplazado avisa al
- * operador. En el handshake WebSocket ({@code /ws/**}) no escribe el 401: deja
- * que el interceptor de handshake rechace la conexión.
+ * Valida la cookie HttpOnly {@code SAAS_SESSION} de cada petición y, si es
+  * válido, deja el usuario cargado en el SecurityContext. Para clientes no
+  * navegador también se acepta {@code Authorization: Bearer <jwt>}. Además
+  * verifica la sesión activa (tabla {@code usuario_sesion}): si el {@code jti}
+  * del token no es el vigente (la cuenta se usó desde otra estación), responde
+  * {@code 401 SESION_REEMPLAZADA} y el front del equipo reemplazado avisa al
+  * operador. En el handshake WebSocket ({@code /ws/**}) no escribe el 401: deja
+  * que el interceptor de handshake rechace la conexión.
  */
 @Component
 @RequiredArgsConstructor
@@ -45,14 +46,13 @@ public class JwtAuthFilter extends OncePerRequestFilter {
     protected void doFilterInternal(HttpServletRequest request,
                                      HttpServletResponse response,
                                      FilterChain chain) throws ServletException, IOException {
-        String token = null;
-        String header = request.getHeader("Authorization");
-        if (header != null && header.startsWith("Bearer ")) {
-            token = header.substring(7);
-        } else if (request.getRequestURI().startsWith("/ws")) {
-            // SockJS handshake no permite headers: token via ?token= (ver WebSocketConfig:32)
-            token = request.getParameter("token");
-        }
+        String token = CookieAuth.token(request);
+                if (token == null) {
+                    String header = request.getHeader("Authorization");
+                    if (header != null && header.startsWith("Bearer ")) {
+                        token = header.substring(7);
+                    }
+                }
         if (token != null && !token.isBlank()) {
             try {
                 Map<String, Object> claims = jwtUtil.parse(token);

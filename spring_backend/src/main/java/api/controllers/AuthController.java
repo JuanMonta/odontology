@@ -10,6 +10,7 @@ import api.services.AuthService;
 import api.services.RecuperacionClaveService;
 import api.services.UsuariosService;
 import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.Authentication;
@@ -31,19 +32,28 @@ public class AuthController {
     private final RecuperacionClaveService recuperacionClaveService;
 
     @PostMapping("/login")
-    public AuthResponseDto login(@RequestBody AuthLoginDto login, HttpServletRequest request) {
+    public AuthResponseDto login(@RequestBody AuthLoginDto login, HttpServletRequest request,
+                                HttpServletResponse response) {
         try {
-            return authService.login(login, request);
+            AuthResponseDto res = authService.login(login, request, response);
+            // El SPA web no debe recibir el JWT en el body: va en la cookie
+            // HttpOnly. Los clientes no navegador (sin la marca web) siguen
+            // pudiendo usarlo por Bearer sin romper integraciones existentes.
+            if ("web".equals(request.getHeader("X-SaaS-Client"))) {
+                return new AuthResponseDto(
+                        null, res.code(), res.username(), res.name(), res.role(), res.perms());
+            }
+            return res;
         } catch (IllegalArgumentException e) {
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, e.getMessage());
         }
     }
 
-    /** Cierra la sesión activa en el servidor (el token deja de ser válido). */
+    /** Cierra la sesión activa y borra la cookie HttpOnly. */
     @PostMapping("/logout")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    public void logout(HttpServletRequest request) {
-        authService.logout(request.getHeader("Authorization"));
+    public void logout(HttpServletRequest request, HttpServletResponse response) {
+        authService.logout(request, response);
     }
 
     @GetMapping("/me")

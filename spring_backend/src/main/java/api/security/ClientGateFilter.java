@@ -22,9 +22,15 @@ import java.util.Map;
  * Es una defensa en profundidad junto al JWT: primero "eres una estacion",
  * despues "quien eres".
  *
- * <p>Quedan exentos {@code /api/v1/health} (lo consultan los launchers y la
- * pagina informativa del servidor) y los {@code OPTIONS} de preflight CORS.
- * Se desactiva con {@code app.client-gate.enabled=false} para pruebas.
+ * <p>El SPA web se identifica con {@code X-SaaS-Client: web} en login/API y usa
+  * la cookie HttpOnly {@code SAAS_SESSION} en el resto (incluido el WS); se
+  * permite explícitamente. La puerta sigue bloqueando navegadores comunes sin
+  * marca. El JWT/cookie sigue siendo la autenticación; esto es una defensa
+  * contra accesos accidentales, no un sustituto.
+  *
+  * <p>Quedan exentos {@code /api/v1/health} (lo consultan los launchers y la
+  * pagina informativa del servidor) y los {@code OPTIONS} de preflight CORS.
+  * Se desactiva con {@code app.client-gate.enabled=false} para pruebas.
  *
  * <p>Limitacion honesta: el User-Agent se puede falsificar con una herramienta
  * manual; esto impide el acceso accidental desde un navegador, no un ataque
@@ -52,10 +58,10 @@ public class ClientGateFilter extends OncePerRequestFilter {
             filterChain.doFilter(request, response);
             return;
         }
-        if (esClienteEscritorio(request)) {
-            filterChain.doFilter(request, response);
-            return;
-        }
+        if (esClienteEscritorio(request) || esClienteWeb(request)) {
+                    filterChain.doFilter(request, response);
+                    return;
+                }
         response.setStatus(HttpServletResponse.SC_FORBIDDEN);
         response.setContentType("application/json");
         response.setCharacterEncoding("UTF-8");
@@ -84,10 +90,15 @@ public class ClientGateFilter extends OncePerRequestFilter {
     }
 
     private boolean esClienteEscritorio(HttpServletRequest request) {
-        if ("1".equals(request.getHeader("X-SaaS-Desktop"))) {
-            return true;
+            if ("1".equals(request.getHeader("X-SaaS-Desktop"))) {
+                return true;
+            }
+            String agente = request.getHeader("User-Agent");
+            return agente != null && agente.startsWith(MARCA_ESCRITORIO);
         }
-        String agente = request.getHeader("User-Agent");
-        return agente != null && agente.startsWith(MARCA_ESCRITORIO);
-    }
+
+        private boolean esClienteWeb(HttpServletRequest request) {
+            return "web".equals(request.getHeader("X-SaaS-Client"))
+                    || CookieAuth.token(request) != null;
+        }
 }

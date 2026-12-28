@@ -12,7 +12,7 @@ import {
 } from '../../../core/models/chat.model';
 
 /**
- * API REST del chat (protegida por JWT vía {@link JwtInterceptor}). Lo efímero
+ * API REST del chat (autenticada por la cookie HttpOnly SAAS_SESSION). Lo efímero
  * (typing, push en vivo) va por STOMP; lo durable — historial, membresías,
  * lectura — vive aquí.
  */

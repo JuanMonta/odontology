@@ -5,16 +5,17 @@ import { API_BASE } from '../../../core/config/api.config';
 import { Usuario } from '../../../core/models/usuario.model';
 
 export interface AuthLoginResponse {
-  token: string;
   code: string;
   username: string;
   name: string;
   role: string;
+  perms: string[];
 }
 
 /**
  * Autenticación contra el backend (spring_backend → /api/v1/auth). El login
- * devuelve el JWT de sesión; /me refresca la identidad desde el servidor.
+ * crea la cookie HttpOnly SAAS_SESSION; /me refresca la identidad desde el
+ * servidor. El SPA no recibe ni guarda el JWT.
  */
 @Injectable({ providedIn: 'root' })
 export class AuthApiService {
@@ -28,8 +29,8 @@ export class AuthApiService {
     return this.http.get<Usuario>(`${API_BASE}/auth/me`);
   }
 
-  /** Cierra la sesión activa en el servidor (el JWT deja de ser válido). */
-  logout(): Observable<void> {
+  /** Cierra la sesión activa en el servidor (la cookie HttpOnly). */
+    logout(): Observable<void> {
     return this.http.post<void>(`${API_BASE}/auth/logout`, {});
   }
 
