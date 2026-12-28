@@ -135,14 +135,22 @@
             <span class="stat-label">NETO</span>
             <span class="stat-value">{{ money(flujo.totalNeto) }}</span>
           </div>
-          <div class="stat">
-            <span class="stat-label">EFECTIVO</span>
-            <span class="stat-value">{{ money(flujo.pagosEfectivo) }}</span>
-          </div>
-          <div class="stat">
-            <span class="stat-label">TARJETA</span>
-            <span class="stat-value">{{ money(flujo.pagosTarjeta) }}</span>
-          </div>
+          <ng-container *ngIf="flujo.pagosPorMetodo?.length; else metodosLegacy">
+            <div class="stat" *ngFor="let m of flujo.pagosPorMetodo">
+              <span class="stat-label">{{ m.metodoNombre | uppercase }}</span>
+              <span class="stat-value">{{ money(m.total) }}</span>
+            </div>
+          </ng-container>
+          <ng-template #metodosLegacy>
+            <div class="stat">
+              <span class="stat-label">EFECTIVO</span>
+              <span class="stat-value">{{ money(flujo.pagosEfectivo) }}</span>
+            </div>
+            <div class="stat">
+              <span class="stat-label">TARJETA</span>
+              <span class="stat-value">{{ money(flujo.pagosTarjeta) }}</span>
+            </div>
+          </ng-template>
         </div>
         <div class="report-scroll">
           <table class="report-table">

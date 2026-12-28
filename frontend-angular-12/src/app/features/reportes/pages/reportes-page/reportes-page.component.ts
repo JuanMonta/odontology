@@ -251,8 +251,9 @@ export class ReportesPageComponent {
         'FECHA\tCARGOS\tPAGOS\tNETO',
         ...filas,
         `TOTAL\t${this.flujo.totalCargos}\t${this.flujo.totalPagos}\t${this.flujo.totalNeto}`,
-        `EFECTIVO\t${this.flujo.pagosEfectivo}`,
-        `TARJETA\t${this.flujo.pagosTarjeta}`
+        ...(this.flujo.pagosPorMetodo?.length
+          ? this.flujo.pagosPorMetodo.map(m => `${m.metodoNombre}\t${m.total}`)
+          : [`EFECTIVO\t${this.flujo.pagosEfectivo}`, `TARJETA\t${this.flujo.pagosTarjeta}`])
       ].join('\r\n');
     }
     if (this.esCartera && this.cartera) {

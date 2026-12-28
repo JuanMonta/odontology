@@ -1,4 +1,4 @@
-export type ConfigSection = 'clinica' | 'agenda' | 'sistema' | 'roles' | 'respaldo';
+export type ConfigSection = 'clinica' | 'agenda' | 'pagos' | 'sistema' | 'roles' | 'respaldo';
 
 export interface ClinicaSettings {
   nombre: string;

@@ -108,13 +108,40 @@ export class PatientsHttpService {
     );
   }
 
-  addPayment(id: string, amount: number, method = 'EFECTIVO'): void {
-    this.http
-      .post<AccountEntry>(`${API_BASE}/pacientes/${id}/abonos`, { monto: amount, metodo: method })
-      .subscribe(() => {
-        this.detailCache.delete(id);
-        this.patientsSubject.next(this.patientsSubject.getValue().map(p => ({ ...p })));
-      });
+  /**
+   * Registra un cobro. El metodo es obligatorio: el backend rechaza el alta si
+   * falta, si esta inactivo o si el metodo exige referencia y no llega.
+   * Los metodos con {@code requiereConfirmacion} nacen en estado pendiente.
+   */
+  addPayment(
+    id: string,
+    payload: { monto: number; metodo: string; referencia?: string | null; facturaNumero?: string | null }
+  ): Observable<AccountEntry> {
+    return this.http
+      .post<AccountEntry>(`${API_BASE}/pacientes/${id}/abonos`, {
+        monto: payload.monto,
+        metodo: payload.metodo,
+        referencia: payload.referencia ?? null,
+        facturaNumero: payload.facturaNumero ?? null
+      })
+      .pipe(tap(() => this.invalidarCuenta(id)));
+  }
+
+  confirmPayment(id: string, entryId: number): Observable<AccountEntry> {
+    return this.http
+      .patch<AccountEntry>(`${API_BASE}/pacientes/${id}/abonos/${entryId}/confirmar`, null)
+      .pipe(tap(() => this.invalidarCuenta(id)));
+  }
+
+  annulPayment(id: string, entryId: number, motivo: string): Observable<AccountEntry> {
+    return this.http
+      .patch<AccountEntry>(`${API_BASE}/pacientes/${id}/abonos/${entryId}/anular`, { motivo })
+      .pipe(tap(() => this.invalidarCuenta(id)));
+  }
+
+  private invalidarCuenta(id: string): void {
+    this.detailCache.delete(id);
+    this.patientsSubject.next(this.patientsSubject.getValue().map(p => ({ ...p })));
   }
 
   updateTooth(id: string, tooth: Tooth): void {
@@ -143,8 +170,13 @@ export class PatientsHttpService {
 
   private balanceOf(id: string): number {
     const entries = this.accountSubject.getValue()[id] ?? [];
-    const charges = entries.filter(e => e.type === 'charge').reduce((s, e) => s + e.amount, 0);
-    const payments = entries.filter(e => e.type === 'payment').reduce((s, e) => s + e.amount, 0);
+    const charges = entries
+      .filter(e => e.type === 'charge' && e.estado !== 'anulado')
+      .reduce((s, e) => s + e.amount, 0);
+    // Solo el cobro confirmado reduce la deuda: pendiente y anulado no.
+    const payments = entries
+      .filter(e => e.type === 'payment' && (e.estado === undefined || e.estado === 'confirmado'))
+      .reduce((s, e) => s + e.amount, 0);
     return Math.max(0, charges - payments);
   }
 

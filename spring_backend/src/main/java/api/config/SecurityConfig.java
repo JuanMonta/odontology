@@ -10,8 +10,10 @@ import org.springframework.http.HttpMethod;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
+import org.springframework.security.config.http.ReferrerPolicy;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
+import org.springframework.security.web.header.writers.StaticHeadersWriter;
 import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
@@ -98,6 +100,27 @@ public class SecurityConfig {
                         // Configuración
                         .requestMatchers(HttpMethod.GET, "/api/v1/configuracion").hasAuthority("CFG_VER")
                         .requestMatchers(HttpMethod.PUT, "/api/v1/configuracion").hasAuthority("CFG_EDITAR")
+                        // Metodos de pago: recepcion necesita verlos para cobrar;
+                        // administrarlos es configuracion de la clinica.
+                        .requestMatchers(HttpMethod.GET, "/api/v1/metodos-pago/activos")
+                        .hasAuthority("COBROS_GESTIONAR")
+                        .requestMatchers(HttpMethod.GET, "/api/v1/metodos-pago", "/api/v1/metodos-pago/**")
+                        .hasAuthority("CFG_VER")
+                        .requestMatchers(HttpMethod.POST, "/api/v1/metodos-pago").hasAuthority("CFG_EDITAR")
+                        .requestMatchers(HttpMethod.PUT, "/api/v1/metodos-pago/*").hasAuthority("CFG_EDITAR")
+                        .requestMatchers(HttpMethod.PATCH, "/api/v1/metodos-pago/*/toggle-status")
+                        .hasAuthority("CFG_EDITAR")
+                        // Recibos de pago (pagina FACTURACION)
+                        .requestMatchers(HttpMethod.GET, "/api/v1/cobros", "/api/v1/cobros/**")
+                        .hasAuthority("COBROS_GESTIONAR")
+                        // Caja: consultar es ambito de cobros; abrir/cerrar
+                        // exigen sus permisos propios (configurables por rol).
+                        .requestMatchers(HttpMethod.GET, "/api/v1/caja", "/api/v1/caja/**")
+                        .hasAuthority("COBROS_GESTIONAR")
+                        .requestMatchers(HttpMethod.POST, "/api/v1/caja/abrir")
+                        .hasAuthority("CAJA_ABRIR")
+                        .requestMatchers(HttpMethod.POST, "/api/v1/caja/*/cerrar")
+                        .hasAuthority("CAJA_CERRAR")
                         // Agenda (dashboard)
                         .requestMatchers(HttpMethod.GET, "/api/v1/dashboard/**").hasAuthority("AGENDA_VER")
                         .requestMatchers(HttpMethod.POST, "/api/v1/dashboard/**").hasAuthority("AGENDA_GESTIONAR")
@@ -118,6 +141,10 @@ public class SecurityConfig {
                         .hasAuthority("COBROS_GESTIONAR")
                         .requestMatchers(HttpMethod.PUT, "/api/v1/pacientes/*").hasAuthority("PAC_EDITAR")
                         .requestMatchers(HttpMethod.PUT, "/api/v1/pacientes/*/abonos")
+                        .hasAuthority("COBROS_GESTIONAR")
+                        // Confirmar/anular un cobro es del mismo ambito financiero.
+                        .requestMatchers(HttpMethod.PATCH, "/api/v1/pacientes/*/abonos/*/confirmar",
+                                "/api/v1/pacientes/*/abonos/*/anular")
                         .hasAuthority("COBROS_GESTIONAR")
                         .requestMatchers(HttpMethod.PATCH, "/api/v1/pacientes/alerts/*")
                         .hasAuthority("PAC_EDITAR")
@@ -186,6 +213,17 @@ public class SecurityConfig {
                     response.getWriter().write(
                             "{\"status\":401,\"error\":\"Unauthorized\",\"message\":\"Sesion invalida o expirada\"}");
                 }))
+                .headers(headers -> headers
+                        .contentSecurityPolicy(csp -> csp
+                                .policyDirectives("default-src 'self'; script-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'"))
+                        .frameOptions(frame -> frame.deny())
+                        .contentTypeOptions(content -> {})
+                        .httpStrictTransportSecurity(hsts -> hsts
+                                .includeSubDomains(true)
+                                .maxAgeInSeconds(31536000))
+                        .referrerPolicy(referrer -> referrer
+                                .policy(ReferrerPolicy.STRICT_ORIGIN_WHEN_CROSS_ORIGIN))
+                        .addHeaderWriter(new StaticHeadersWriter("X-XSS-Protection", "0")))
                 .addFilterBefore(jwtAuthFilter, UsernamePasswordAuthenticationFilter.class)
                 .addFilterBefore(clientGateFilter, JwtAuthFilter.class);
         return http.build();

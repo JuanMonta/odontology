@@ -16,9 +16,11 @@ import api.dto.ToothDto;
 import api.dto.ToothFaceDto;
 import api.entities.AccountEntry;
 import api.entities.AuditoriaFirma;
+import api.entities.CajaSesion;
 import api.entities.EvolucionClinica;
 import api.entities.HcSesionProcedimiento;
 import api.entities.HistoriaClinica;
+import api.entities.MetodoPago;
 import api.entities.Odontologo;
 import api.entities.Paciente;
 import api.entities.PatientAlert;
@@ -33,8 +35,10 @@ import api.entities.converter.CondicionDentalConverter;
 import api.entities.converter.PatientAppointmentEstadoConverter;
 import api.repositories.AccountEntryRepository;
 import api.repositories.AuditoriaFirmaRepository;
+import api.repositories.CajaSesionRepository;
 import api.repositories.EvolucionClinicaRepository;
 import api.repositories.HistoriaClinicaRepository;
+import api.repositories.MetodoPagoRepository;
 import api.repositories.OdontologoRepository;
 import api.repositories.PacienteRepository;
 import api.repositories.PatientAlertRepository;
@@ -116,6 +120,8 @@ public class PacientesService {
     private final OdontologoRepository odontologoRepository;
     private final ProcedimientoRepository procedimientoRepository;
     private final HcSesionProcedimientoRepository hcSesionProcedimientoRepository;
+    private final CajaSesionRepository cajaSesionRepository;
+    private final MetodoPagoRepository metodoPagoRepository;
     private final AuditoriaFirmaRepository auditoriaRepository;
     private final CodigoService codigoService;
     private final ObjectMapper objectMapper;
@@ -341,21 +347,141 @@ public class PacientesService {
         return find(id);
     }
 
+    /**
+     * Registra un cobro sobre la cuenta del paciente.
+     *
+     * <p>El metodo es obligatorio y debe existir y estar activo en el catalogo.
+     * No se asume "Efectivo" cuando falta el dato: un default silencioso es la
+     * forma mas rapida de descuadrar la caja.
+     *
+     * <p>Si el metodo tiene {@code requiereConfirmacion} (transferencia, DeUna),
+     * el cobro nace {@code pendiente} y no reduce el saldo hasta que recepcion
+     * lo confirme contra el banco.
+     */
     @Transactional
     public AccountEntryDto addAbono(String id, AbonoDto abono) {
         Paciente paciente = pacienteRepository.findById(id)
                 .orElseThrow(() -> new IllegalArgumentException("Paciente no encontrado: " + id));
+
+        if (abono.monto() == null || abono.monto().signum() <= 0) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "EL MONTO DEL COBRO DEBE SER MAYOR A CERO");
+        }
+
+        String codigoMetodo = normalizarTexto(abono.metodo());
+        if (codigoMetodo == null) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "EL METODO DE PAGO ES OBLIGATORIO");
+        }
+        MetodoPago metodo = metodoPagoRepository.findById(codigoMetodo)
+                .filter(m -> Boolean.TRUE.equals(m.getActivo()))
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                        "METODO DE PAGO NO VALIDO O INACTIVO: " + codigoMetodo));
+
+        String referencia = normalizarTexto(abono.referencia());
+        if (Boolean.TRUE.equals(metodo.getRequiereReferencia()) && referencia == null) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "EL METODO " + metodo.getNombre().toUpperCase() + " REQUIERE REFERENCIA");
+        }
+
+        Usuario usuario = usuarioActual();
+        boolean requiereConfirmacion = Boolean.TRUE.equals(metodo.getRequiereConfirmacion());
+        LocalDateTime ahora = LocalDateTime.now();
+
+        // Si el usuario tiene caja abierta, el cobro entra en su arqueo;
+        // sin caja abierta queda sin ligar y no descuadra nada.
+        CajaSesion cajaAbierta = cajaSesionRepository
+                .findByAbiertaPorAndEstado(usuario.getCodigo(), CajaSesion.Estado.abierta)
+                .orElse(null);
+
         AccountEntry entry = AccountEntry.builder()
                 .pacienteId(paciente.getId())
                 .fecha(LocalDate.now())
                 .concepto("ABONO A CUENTA")
                 .monto(abono.monto())
                 .tipo(AccountEntry.Tipo.payment)
-                .metodo(abono.metodo() == null
-                        ? AccountEntry.Metodo.EFECTIVO
-                        : AccountEntry.Metodo.valueOf(abono.metodo()))
+                .metodo(metodoLegacy(metodo.getCodigo()))
+                .metodoCodigo(metodo.getCodigo())
+                .metodoNombre(metodo.getNombre())
+                .referencia(referencia)
+                .facturaNumero(normalizarTexto(abono.facturaNumero()))
+                .estado(requiereConfirmacion ? AccountEntry.Estado.pendiente : AccountEntry.Estado.confirmado)
+                .registradoPor(usuario.getCodigo())
+                .confirmadoPor(requiereConfirmacion ? null : usuario.getCodigo())
+                .confirmadoAt(requiereConfirmacion ? null : ahora)
+                .cajaSesionId(cajaAbierta == null ? null : cajaAbierta.getId())
                 .build();
         return toAccountDto(accountRepository.save(entry));
+    }
+
+    /** Confirma un cobro pendiente (transferencia/DeUna verificada en el banco). */
+    @Transactional
+    public AccountEntryDto confirmarAbono(String id, Long entryId) {
+        AccountEntry entry = accountRepository.findById(entryId)
+                .filter(e -> e.getPacienteId().equals(id))
+                .orElseThrow(() -> new IllegalArgumentException("Movimiento no encontrado: " + entryId));
+
+        if (entry.getTipo() != AccountEntry.Tipo.payment) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "SOLO SE CONFIRMAN COBROS");
+        }
+        if (entry.getEstado() != AccountEntry.Estado.pendiente) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "EL COBRO YA ESTA " + entry.getEstado().name().toUpperCase());
+        }
+
+        entry.setEstado(AccountEntry.Estado.confirmado);
+        entry.setConfirmadoPor(usuarioActual().getCodigo());
+        entry.setConfirmadoAt(LocalDateTime.now());
+        return toAccountDto(accountRepository.save(entry));
+    }
+
+    /**
+     * Anula un cobro sin borrarlo: el movimiento queda visible en el expediente
+     * y en el arqueo con signo negativo. Borrar filas destruiria la auditoria.
+     */
+    @Transactional
+    public AccountEntryDto anularAbono(String id, Long entryId, String motivo) {
+        String razon = normalizarTexto(motivo);
+        if (razon == null) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "LA ANULACION REQUIERE UN MOTIVO");
+        }
+
+        AccountEntry entry = accountRepository.findById(entryId)
+                .filter(e -> e.getPacienteId().equals(id))
+                .orElseThrow(() -> new IllegalArgumentException("Movimiento no encontrado: " + entryId));
+
+        if (entry.getTipo() != AccountEntry.Tipo.payment) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "SOLO SE ANULAN COBROS");
+        }
+        if (entry.getEstado() == AccountEntry.Estado.anulado) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "EL COBRO YA ESTA ANULADO");
+        }
+
+        entry.setEstado(AccountEntry.Estado.anulado);
+        entry.setAnuladoMotivo(razon);
+        entry.setAnuladoPor(usuarioActual().getCodigo());
+        entry.setAnuladoAt(LocalDateTime.now());
+        return toAccountDto(accountRepository.save(entry));
+    }
+
+    /** Refleja el codigo en el ENUM historico solo cuando coincide. */
+    @SuppressWarnings("deprecation")
+    private static AccountEntry.Metodo metodoLegacy(String codigo) {
+        return switch (codigo) {
+            case "EFECTIVO" -> AccountEntry.Metodo.EFECTIVO;
+            case "TARJETA" -> AccountEntry.Metodo.TARJETA;
+            default -> null;
+        };
+    }
+
+    private Usuario usuarioActual() {
+        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+        if (auth == null || !(auth.getPrincipal() instanceof Usuario usuario)) {
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED,
+                    "SE REQUIERE INICIAR SESION PARA REGISTRAR UN COBRO");
+        }
+        return usuario;
     }
 
     @Transactional(readOnly = true)
@@ -1096,11 +1222,22 @@ public class PacientesService {
                 e.getConcepto(),
                 e.getMonto(),
                 e.getTipo().name(),
-                e.getMetodo() == null ? null : e.getMetodo().name(),
+                e.getMetodoCodigo() != null
+                        ? e.getMetodoCodigo()
+                        : (e.getMetodo() == null ? null : e.getMetodo().name()),
+                e.getMetodoNombre(),
+                e.getReferencia(),
+                e.getFacturaNumero(),
+                e.getEstado() == null ? null : e.getEstado().name(),
+                e.getRegistradoPor(),
+                e.getConfirmadoPor(),
+                e.getAnuladoMotivo(),
+                e.getAnuladoPor(),
                 e.getAppointmentId(),
                 e.getTratamientoCodigo(),
                 e.getOdontologoCodigo(),
-                e.getConsultorioCodigo());
+                e.getConsultorioCodigo(),
+                e.getCajaSesionId());
     }
 
     private PatientAlertDto toAlertDto(PatientAlert a) {

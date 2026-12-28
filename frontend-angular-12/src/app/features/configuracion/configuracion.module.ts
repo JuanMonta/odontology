@@ -7,6 +7,7 @@ import { ConfiguracionPageComponent } from './pages/configuracion-page/configura
 import { ConfiguracionSectionsComponent } from './components/configuracion-sections/configuracion-sections.component';
 import { ConfiguracionPanelComponent } from './components/configuracion-panel/configuracion-panel.component';
 import { ConfiguracionRolesComponent } from './components/configuracion-roles/configuracion-roles.component';
+import { ConfiguracionMetodosPagoComponent } from './components/configuracion-metodos-pago/configuracion-metodos-pago.component';
 import { ConfiguracionRespaldoComponent } from './components/configuracion-respaldo/configuracion-respaldo.component';
 import { ConexionManualComponent } from '../../shared/components/conexion-manual/conexion-manual.component';
 
@@ -16,6 +17,7 @@ import { ConexionManualComponent } from '../../shared/components/conexion-manual
     ConfiguracionSectionsComponent,
     ConfiguracionPanelComponent,
     ConfiguracionRolesComponent,
+    ConfiguracionMetodosPagoComponent,
     ConfiguracionRespaldoComponent,
     ConexionManualComponent
   ],

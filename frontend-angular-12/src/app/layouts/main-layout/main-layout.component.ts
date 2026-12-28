@@ -75,7 +75,8 @@ export class MainLayoutComponent {
     {
       label: 'GESTIÓN',
       items: [
-        { label: 'FACTURACIÓN', active: false },
+        { label: 'FACTURACIÓN', route: APP_ROUTES.facturacion, title: 'FACTURACIÓN Y COBROS', active: false, permiso: 'COBROS_GESTIONAR' },
+        { label: 'CAJA', route: APP_ROUTES.caja, title: 'CAJA Y ARQUEO', active: false, permiso: 'COBROS_GESTIONAR' },
         { label: 'REPORTES', route: APP_ROUTES.reportes, title: 'REPORTES FINANCIEROS', active: false, permiso: 'REP_VER' },
         { label: 'CONSULTORIOS', route: APP_ROUTES.consultorios, title: 'MAPEO DE CONSULTORIOS', active: false, permiso: 'CON_VER' },
         { label: 'MENSAJES', route: APP_ROUTES.mensajes, title: 'BANDEJA DE MENSAJES', active: false, permiso: 'MSG_VER' },

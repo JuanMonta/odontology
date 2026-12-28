@@ -180,14 +180,14 @@
               {{ fmtMoney(balance(detail.account)) }}
             </span>
             <span class="balance-hint" *ngIf="balance(detail.account) <= 0">CUENTA AL DÍA</span>
-            <span class="balance-hint" *ngIf="balance(detail.account) > 0">PAGOS ACEPTADOS: EFECTIVO / TARJETA</span>
+            <span class="balance-hint" *ngIf="balance(detail.account) > 0">SOLO LOS COBROS CONFIRMADOS REDUCEN EL SALDO</span>
           </div>
 
-          <button class="btn-amber-wide" type="button" (click)="abonoOpen = !abonoOpen">
-            REGISTRAR ABONO
+          <button class="btn-amber-wide" type="button" *ngIf="puedeCobrar()" (click)="abonoOpen = !abonoOpen">
+            REGISTRAR COBRO
           </button>
 
-          <div class="abono" *ngIf="abonoOpen">
+          <div class="abono" *ngIf="abonoOpen && puedeCobrar()">
             <label class="abono-field">
               <span class="abono-label">MONTO (USD)</span>
               <input
@@ -197,12 +197,51 @@
                 step="10"
                 [(ngModel)]="abonoAmount"
                 (keydown.enter)="confirmAbono()"
-                aria-label="Monto del abono"
+                aria-label="Monto del cobro"
               />
             </label>
+
+            <label class="abono-field">
+              <span class="abono-label">METODO DE PAGO</span>
+              <select class="abono-input" [(ngModel)]="abonoMetodo" name="abonoMetodo" aria-label="Metodo de pago">
+                <option *ngFor="let m of metodos" [value]="m.code">{{ m.nombre | uppercase }}</option>
+              </select>
+            </label>
+
+            <label class="abono-field" *ngIf="exigeReferencia()">
+              <span class="abono-label">REFERENCIA *</span>
+              <input
+                class="abono-input"
+                type="text"
+                [(ngModel)]="abonoReferencia"
+                name="abonoReferencia"
+                placeholder="N.º COMPROBANTE / ID DE TRANSACCION"
+                autocomplete="off"
+              />
+            </label>
+
+            <label class="abono-field">
+              <span class="abono-label">N.º FACTURA (OPCIONAL)</span>
+              <input
+                class="abono-input"
+                type="text"
+                [(ngModel)]="abonoFactura"
+                name="abonoFactura"
+                placeholder="001-001-000000123"
+                autocomplete="off"
+              />
+            </label>
+
+            <p class="abono-hint" *ngIf="requiereConfirmacion()">
+              ESTE COBRO QUEDA PENDIENTE HASTA CONFIRMARLO CONTRA EL BANCO.
+            </p>
+            <p class="abono-error" *ngIf="abonoError" role="alert">{{ abonoError }}</p>
+
             <div class="abono-actions">
-              <button class="btn-amber" type="button" (click)="confirmAbono()">CONFIRMAR</button>
-              <button class="btn-ghost-sm" type="button" (click)="abonoOpen = false">CANCELAR</button>
+              <button class="btn-amber" type="button" [disabled]="abonoSaving" (click)="confirmAbono()">
+                {{ abonoSaving ? 'REGISTRANDO…' : 'REGISTRAR COBRO' }}
+              </button>
+              <button class="btn-ghost-sm" type="button" (click)="abonoOpen = false; abonoError = ''">CANCELAR</button>
             </div>
           </div>
 
@@ -211,13 +250,49 @@
               <div
                 *ngFor="let e of detail.account"
                 class="ledger-row"
+                [class.ledger-row--pending]="e.type === 'payment' && e.estado === 'pendiente'"
+                [class.ledger-row--void]="e.estado === 'anulado'"
               >
                 <span class="ledger-date">
                   <span class="ledger-date-day">{{ e.date }}</span>
                   <span class="ledger-date-concept">{{ e.concept }}</span>
+                  <span class="ledger-meta" *ngIf="e.type === 'payment'">
+                    <span class="ledger-metodo">{{ e.metodoNombre || e.method || '—' }}</span>
+                    <span class="ledger-ref" *ngIf="e.referencia">REF {{ e.referencia }}</span>
+                    <span class="ledger-ref" *ngIf="e.facturaNumero">FACT {{ e.facturaNumero }}</span>
+                    <span
+                      class="ledger-state"
+                      [class.is-pending]="e.estado === 'pendiente'"
+                      [class.is-void]="e.estado === 'anulado'"
+                    >{{ estadoLabel(e) }}</span>
+                  </span>
+                  <span class="ledger-void" *ngIf="e.estado === 'anulado' && e.anuladoMotivo">MOTIVO: {{ e.anuladoMotivo }}</span>
                 </span>
-                <span class="ledger-amount" [class.ledger-amount--pay]="e.type === 'payment'">
-                  {{ e.type === 'payment' ? '- ' : '+ ' }}{{ fmtMoney(e.amount) }}
+                <span class="ledger-side">
+                  <span
+                    class="ledger-amount"
+                    [class.ledger-amount--pay]="e.type === 'payment'"
+                    [class.ledger-amount--void]="e.estado === 'anulado'"
+                  >
+                    {{ e.type === 'payment' ? '- ' : '+ ' }}{{ fmtMoney(e.amount) }}
+                  </span>
+                  <span class="ledger-actions" *ngIf="e.type === 'payment' && e.estado !== 'anulado' && puedeCobrar()">
+                    <button class="ledger-btn" *ngIf="e.estado === 'pendiente'" type="button" (click)="confirmarCobro(e)">CONFIRMAR</button>
+                    <button class="ledger-btn ledger-btn--void" type="button" (click)="pedirAnular(e)">ANULAR</button>
+                  </span>
+                  <span class="ledger-anular" *ngIf="anulandoId === e.id">
+                    <input
+                      class="abono-input"
+                      type="text"
+                      [(ngModel)]="anulandoMotivo"
+                      name="anulandoMotivo"
+                      placeholder="MOTIVO DE LA ANULACION"
+                      autocomplete="off"
+                    />
+                    <button class="ledger-btn" type="button" (click)="confirmarAnular(e)">OK</button>
+                    <button class="ledger-btn" type="button" (click)="cancelarAnular()">CANCELAR</button>
+                  </span>
+                  <span class="abono-error" *ngIf="anulandoId === e.id && anulandoError">{{ anulandoError }}</span>
                 </span>
               </div>
             </ng-container>

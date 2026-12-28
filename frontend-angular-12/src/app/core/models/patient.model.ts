@@ -47,12 +47,20 @@ export interface PatientAppointment {
 }
 
 export interface AccountEntry {
-  id: string;
+  id: number;
   date: string;          // "15 JUL 2026"
   concept: string;
   amount: number;
   type: 'charge' | 'payment';
-  method?: string;       // EFECTIVO / TARJETA
+  method?: string;       // codigo del catalogo (EFECTIVO / TRANSFERENCIA / ...)
+  metodoNombre?: string | null;
+  referencia?: string | null;
+  facturaNumero?: string | null;
+  estado?: 'confirmado' | 'pendiente' | 'anulado';
+  registradoPor?: string | null;
+  confirmadoPor?: string | null;
+  anuladoMotivo?: string | null;
+  anuladoPor?: string | null;
 }
 
 export type ToothFaceName = 'oclusal' | 'mesial' | 'distal' | 'vestibular' | 'lingual';

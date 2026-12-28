@@ -33,6 +33,12 @@ export interface ReporteFlujoItem {
   neto: number;
 }
 
+export interface ReporteTotalMetodo {
+  metodoCodigo: string;
+  metodoNombre: string;
+  total: number;
+}
+
 export interface ReporteFlujo {
   porDia: ReporteFlujoItem[];
   totalCargos: number;
@@ -40,6 +46,7 @@ export interface ReporteFlujo {
   totalNeto: number;
   pagosEfectivo: number;
   pagosTarjeta: number;
+  pagosPorMetodo: ReporteTotalMetodo[];
   desde: string;
   hasta: string;
 }

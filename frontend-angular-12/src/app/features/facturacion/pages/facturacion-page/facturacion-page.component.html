@@ -1,0 +1,183 @@
+<div class="page facturacion">
+  <header class="page-head">
+    <div class="page-head-row">
+      <div class="page-head-left">
+        <h2 class="page-title">FACTURACIÓN Y COBROS</h2>
+        <span class="page-sub">RECIBOS DE PAGO INTERNOS · FACTURA MANUAL · REFERENCIA BANCARIA</span>
+      </div>
+      <div class="page-head-actions">
+        <button class="btn-ghost" type="button" (click)="cargar()" [disabled]="cargando">ACTUALIZAR</button>
+      </div>
+    </div>
+
+    <div class="page-toolbar">
+      <label class="field">
+        <span class="field-label">DESDE</span>
+        <input class="field-input" type="date" [(ngModel)]="desde" name="desde" aria-label="Fecha inicial" />
+      </label>
+      <label class="field">
+        <span class="field-label">HASTA</span>
+        <input class="field-input" type="date" [(ngModel)]="hasta" name="hasta" aria-label="Fecha final" />
+      </label>
+      <label class="field">
+        <span class="field-label">ESTADO</span>
+        <select class="field-select" [(ngModel)]="estado" name="estado" aria-label="Estado del cobro">
+          <option value="todos">TODOS</option>
+          <option value="confirmado">CONFIRMADO</option>
+          <option value="pendiente">PENDIENTE</option>
+          <option value="anulado">ANULADO</option>
+        </select>
+      </label>
+      <label class="field field--grow">
+        <span class="field-label">BUSCAR</span>
+        <input
+          class="field-input"
+          type="text"
+          [(ngModel)]="q"
+          name="q"
+          placeholder="PACIENTE, REFERENCIA, FACTURA O METODO"
+          autocomplete="off"
+          (keydown.enter)="cargar()"
+        />
+      </label>
+      <button class="btn-amber" type="button" (click)="cargar()" [disabled]="cargando">
+        {{ cargando ? 'CARGANDO…' : 'FILTRAR' }}
+      </button>
+      <button class="btn-ghost" type="button" (click)="limpiar()">LIMPIAR</button>
+    </div>
+  </header>
+
+  <div class="page-body">
+    <div class="cobros-stats">
+      <div class="cobro-stat">
+        <span class="cobro-stat-label">CONFIRMADO</span>
+        <span class="cobro-stat-value is-ok">{{ money(totalConfirmado) }}</span>
+      </div>
+      <div class="cobro-stat">
+        <span class="cobro-stat-label">PENDIENTE DE CONFIRMAR</span>
+        <span class="cobro-stat-value is-pending">{{ money(totalPendiente) }}</span>
+      </div>
+      <div class="cobro-stat">
+        <span class="cobro-stat-label">ANULADO</span>
+        <span class="cobro-stat-value is-void">{{ money(totalAnulado) }}</span>
+      </div>
+      <div class="cobro-stat">
+        <span class="cobro-stat-label">RECIBOS</span>
+        <span class="cobro-stat-value">{{ cobros.length }}</span>
+      </div>
+    </div>
+
+    <div class="table-card">
+      <div class="table-empty" *ngIf="cargando">CARGANDO RECIBOS…</div>
+      <div class="table-empty table-empty--error" *ngIf="error && !cargando" role="alert">{{ error }}</div>
+      <div class="table-empty" *ngIf="!cargando && !error && !cobros.length">SIN RECIBOS EN EL RANGO SELECCIONADO</div>
+
+      <div class="table-scroll" *ngIf="!cargando && cobros.length">
+        <table class="cobros-table">
+          <thead>
+            <tr>
+              <th>FECHA</th>
+              <th>PACIENTE</th>
+              <th>METODO</th>
+              <th>REFERENCIA</th>
+              <th>N.º FACTURA</th>
+              <th class="col-num">MONTO</th>
+              <th>ESTADO</th>
+              <th>REGISTRÓ</th>
+              <th class="col-actions">ACCIONES</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr *ngFor="let c of cobros" [class.is-void]="c.estado === 'anulado'">
+              <td class="col-fecha">{{ c.fecha }}</td>
+              <td>
+                <span class="pac">{{ c.pacienteNombre || c.pacienteId }}</span>
+                <span class="pac-id">{{ c.pacienteId }}</span>
+              </td>
+              <td>{{ c.metodoNombre || c.metodoCodigo || '—' }}</td>
+              <td class="col-mono">{{ c.referencia || '—' }}</td>
+              <td class="col-mono">{{ c.facturaNumero || '—' }}</td>
+              <td class="col-num">{{ money(c.monto) }}</td>
+              <td>
+                <span [ngClass]="estadoClass(c.estado)">{{ c.estado | uppercase }}</span>
+                <span class="void-reason" *ngIf="c.estado === 'anulado' && c.anuladoMotivo">{{ c.anuladoMotivo }}</span>
+              </td>
+              <td class="col-mono">{{ c.registradoPor || '—' }}</td>
+              <td class="col-actions">
+                <button
+                  class="mini"
+                  type="button"
+                  *ngIf="c.estado === 'pendiente' && puedeGestionar()"
+                  [disabled]="procesandoId === c.id"
+                  (click)="confirmar(c)"
+                >CONFIRMAR</button>
+                <button
+                  class="mini mini--void"
+                  type="button"
+                  *ngIf="c.estado !== 'anulado' && puedeGestionar()"
+                  (click)="pedirAnular(c)"
+                >ANULAR</button>
+                <button class="mini" type="button" (click)="imprimir(c)">RECIBO</button>
+
+                <span class="anular-inline" *ngIf="anulandoId === c.id">
+                  <input
+                    class="field-input anular-input"
+                    type="text"
+                    [(ngModel)]="anulandoMotivo"
+                    name="anulandoMotivo"
+                    placeholder="MOTIVO"
+                    autocomplete="off"
+                  />
+                  <button class="mini" type="button" [disabled]="procesandoId === c.id" (click)="confirmarAnular(c)">OK</button>
+                  <button class="mini" type="button" (click)="cancelarAnular()">X</button>
+                </span>
+                <span class="anular-error" *ngIf="anulandoId === c.id && anulandoError">{{ anulandoError }}</span>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Recibo imprimible (documento interno, NO factura del SRI) -->
+<div class="recibo-print" *ngIf="recibo">
+  <div class="recibo-head">
+    <div>
+      <h1 class="recibo-clinica">{{ clinica?.nombre || 'CLÍNICA ODONTOLÓGICA' }}</h1>
+      <p class="recibo-meta">RUC {{ clinica?.ruc || '—' }}</p>
+      <p class="recibo-meta">{{ clinica?.direccion || '' }}</p>
+      <p class="recibo-meta">{{ clinica?.telefono || '' }}</p>
+    </div>
+    <div class="recibo-title">
+      <span class="recibo-kicker">COMPROBANTE INTERNO</span>
+      <h2>RECIBO DE PAGO</h2>
+      <p class="recibo-meta">NO CONSTITUYE FACTURA DEL SRI</p>
+    </div>
+  </div>
+
+  <table class="recibo-tabla">
+    <tr><th>PACIENTE</th><td>{{ recibo.pacienteNombre || '—' }}</td></tr>
+    <tr><th>HISTORIA</th><td>{{ recibo.pacienteId }}</td></tr>
+    <tr><th>FECHA</th><td>{{ recibo.fecha }}</td></tr>
+    <tr><th>CONCEPTO</th><td>{{ recibo.concepto }}</td></tr>
+    <tr><th>METODO</th><td>{{ recibo.metodoNombre || recibo.metodoCodigo || '—' }}</td></tr>
+    <tr><th>REFERENCIA BANCARIA</th><td>{{ recibo.referencia || '—' }}</td></tr>
+    <tr><th>N.º FACTURA (SRI)</th><td>{{ recibo.facturaNumero || '—' }}</td></tr>
+    <tr *ngIf="recibo.cajaSesionId !== null"><th>CAJA</th><td>SESIÓN #{{ recibo.cajaSesionId }}</td></tr>
+    <tr><th>ESTADO</th><td>{{ recibo.estado | uppercase }}</td></tr>
+    <tr class="recibo-total"><th>MONTO</th><td>{{ money(recibo.monto) }}</td></tr>
+  </table>
+
+  <div class="recibo-firmas">
+    <div class="recibo-firma">
+      <span class="recibo-linea"></span>
+      <span>REGISTRADO POR {{ recibo.registradoPor || '—' }}</span>
+    </div>
+    <div class="recibo-firma">
+      <span class="recibo-linea"></span>
+      <span>RECIBIDO POR</span>
+    </div>
+  </div>
+</div>

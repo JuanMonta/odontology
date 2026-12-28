@@ -1,0 +1,342 @@
+<div class="page caja">
+  <header class="page-head">
+    <div class="page-head-row">
+      <div class="page-head-left">
+        <h2 class="page-title">CAJA Y ARQUEO</h2>
+        <span class="page-sub">APERTURA POR PUNTO · UNA SESIÓN POR ESTACIÓN · ARQUEO AL CIERRE</span>
+      </div>
+      <div class="page-head-actions">
+        <ui-button variant="ghost" size="lg" (click)="cargar()" [disabled]="cargando">
+          <svg class="caja-ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M13 8a5 5 0 1 1-1.46-3.54"></path>
+            <path d="M13 3.5V8H8.5"></path>
+          </svg>
+          ACTUALIZAR
+        </ui-button>
+      </div>
+    </div>
+  </header>
+
+  <div class="page-body">
+    <div class="caja-alert caja-alert--error" *ngIf="error" role="alert">{{ error }}</div>
+    <div class="caja-alert caja-alert--ok" *ngIf="aviso" role="status">{{ aviso }}</div>
+
+    <!-- ============ Mi estación ============ -->
+    <section class="caja-panel" aria-label="Mi estación">
+      <header class="caja-panel-head">
+        <div class="caja-panel-head-info">
+          <span class="caja-panel-kicker">OPERACIÓN</span>
+          <h3 class="caja-panel-title">MI ESTACIÓN</h3>
+        </div>
+        <span class="caja-chip caja-chip--open" *ngIf="activa">
+          <span class="caja-chip-lamp" aria-hidden="true"></span>
+          CAJA ABIERTA
+        </span>
+        <span class="caja-chip caja-chip--closed" *ngIf="!activa">SIN SESIÓN ABIERTA</span>
+      </header>
+
+      <div class="caja-panel-body">
+        <!-- Sesión abierta del usuario -->
+        <div class="caja-station" *ngIf="activa">
+          <div class="caja-station-head">
+            <div class="caja-station-id">
+              <h4 class="caja-station-name">{{ activa.consultorioNombre }}</h4>
+              <p class="caja-station-meta">{{ activa.consultorioCodigo }} · ABIERTA {{ activa.abiertaAt }} · POR {{ activa.abiertaPor }}</p>
+              <p class="caja-station-meta" *ngIf="activa.observacionesApertura">OBS: {{ activa.observacionesApertura }}</p>
+            </div>
+            <div class="caja-station-actions">
+              <ui-button (click)="pedirCerrar()" *ngIf="puedeCerrar()">CERRAR CAJA</ui-button>
+            </div>
+          </div>
+
+          <div class="caja-stats">
+            <div class="caja-stat">
+              <span class="caja-stat-label">FONDO INICIAL</span>
+              <span class="caja-stat-value">{{ money(activa.montoInicial) }}</span>
+            </div>
+            <div class="caja-stat">
+              <span class="caja-stat-label">EFECTIVO CONFIRMADO</span>
+              <span class="caja-stat-value is-ok">{{ money(vivoEfectivo) }}</span>
+            </div>
+            <div class="caja-stat">
+              <span class="caja-stat-label">OTROS MÉTODOS</span>
+              <span class="caja-stat-value">{{ money(vivoOtros) }}</span>
+            </div>
+            <div class="caja-stat">
+              <span class="caja-stat-label">PENDIENTES / ANULADOS</span>
+              <span class="caja-stat-value">{{ vivoPendientes }} / {{ vivoAnulados }}</span>
+            </div>
+            <div class="caja-stat caja-stat--destacado">
+              <span class="caja-stat-label">ESPERADO EN CAJA</span>
+              <span class="caja-stat-value is-pending">{{ money(esperadoArqueo) }}</span>
+            </div>
+          </div>
+
+          <!-- Recibos ligados a la sesión activa -->
+          <div class="caja-subpanel">
+            <div class="caja-subpanel-head">
+              <p class="caja-subpanel-title">RECIBOS LIGADOS A ESTA CAJA</p>
+              <span class="caja-subpanel-count">{{ recibosActivos.length }}</span>
+            </div>
+
+            <div class="caja-tabla-wrap" *ngIf="recibosActivos.length; else sinRecibos">
+              <div class="table-scroll">
+                <table class="caja-tabla">
+                  <thead>
+                    <tr>
+                      <th>FECHA</th>
+                      <th>PACIENTE</th>
+                      <th>MÉTODO</th>
+                      <th class="col-num">MONTO</th>
+                      <th>ESTADO</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr *ngFor="let r of recibosActivos" [class.is-void]="r.estado === 'anulado'">
+                      <td class="col-fecha">{{ r.fecha }}</td>
+                      <td><span class="pac">{{ r.pacienteNombre || r.pacienteId }}</span></td>
+                      <td>{{ r.metodoNombre || r.metodoCodigo || '—' }}</td>
+                      <td class="col-num">{{ money(r.monto) }}</td>
+                      <td><span [ngClass]="estadoClass(r.estado)">{{ r.estado | uppercase }}</span></td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+            <ng-template #sinRecibos>
+              <div class="caja-empty">SIN RECIBOS LIGADOS AÚN</div>
+            </ng-template>
+          </div>
+        </div>
+
+        <!-- Sin sesión abierta: puntos disponibles -->
+        <div class="caja-puntos" *ngIf="!activa">
+          <p class="caja-puntos-intro">NO TIENES CAJA ABIERTA. ELIGE UN PUNTO FÍSICO PARA ABRIR TU ESTACIÓN.</p>
+
+          <div class="caja-alert caja-alert--info" *ngIf="!puedeAbrir()">
+            NO TIENES PERMISO CAJA_ABRIR: SOLO PUEDES OBSERVAR EL ESTADO DE LOS PUNTOS.
+          </div>
+
+          <div class="caja-puntos-grid">
+            <article class="caja-punto" *ngFor="let p of puntos" [class.is-bloqueado]="p.cajaAbierta">
+              <div class="caja-punto-head">
+                <h4 class="caja-punto-nombre">{{ p.nombre }}</h4>
+                <span class="caja-chip" [ngClass]="p.cajaAbierta ? 'caja-chip--open' : 'caja-chip--free'">
+                  <span class="caja-chip-lamp" aria-hidden="true"></span>
+                  {{ p.cajaAbierta ? 'OCUPADA' : 'DISPONIBLE' }}
+                </span>
+              </div>
+              <p class="caja-punto-meta">{{ p.codigo }}{{ p.unidad ? ' · ' + p.unidad : '' }}{{ p.ubicacion ? ' · ' + p.ubicacion : '' }}</p>
+              <p class="caja-punto-estado">ESTADO: {{ p.estado | uppercase }}</p>
+
+              <div class="caja-punto-form" *ngIf="!p.cajaAbierta && puedeAbrir()">
+                <ui-button variant="ghost" *ngIf="abriendoCodigo !== p.codigo" (click)="pedirAbrir(p)">ABRIR CAJA</ui-button>
+
+                <div class="caja-apertura" *ngIf="abriendoCodigo === p.codigo">
+                  <ui-field label="FONDO INICIAL (SENCILLO)">
+                    <input class="field-input" type="number" min="0" step="0.01" [(ngModel)]="fondo" name="fondo" placeholder="0.00" />
+                  </ui-field>
+                  <ui-field label="OBSERVACIONES">
+                    <input class="field-input" type="text" [(ngModel)]="obsApertura" name="obsApertura" placeholder="OPCIONAL" autocomplete="off" />
+                  </ui-field>
+                  <div class="caja-apertura-actions">
+                    <ui-button (click)="confirmarAbrir()" [disabled]="abriendo">
+                      {{ abriendo ? 'ABRIENDO…' : 'CONFIRMAR APERTURA' }}
+                    </ui-button>
+                    <ui-button variant="ghost" (click)="cancelarAbrir()">CANCELAR</ui-button>
+                  </div>
+                </div>
+              </div>
+            </article>
+          </div>
+
+          <div class="caja-empty" *ngIf="!cargando && !puntos.length">SIN PUNTOS DE COBRO DISPONIBLES</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ Arqueo al cerrar ============ -->
+    <section class="caja-panel caja-panel--arqueo" *ngIf="cierreAbierto && activa" aria-label="Cierre y arqueo">
+      <header class="caja-panel-head">
+        <div class="caja-panel-head-info">
+          <span class="caja-panel-kicker">CIERRE</span>
+          <h3 class="caja-panel-title">ARQUEO — {{ activa.consultorioNombre }}</h3>
+        </div>
+      </header>
+
+      <div class="caja-panel-body">
+        <div class="caja-stats">
+          <div class="caja-stat">
+            <span class="caja-stat-label">FONDO INICIAL</span>
+            <span class="caja-stat-value">{{ money(activa.montoInicial) }}</span>
+          </div>
+          <div class="caja-stat">
+            <span class="caja-stat-label">EFECTIVO CONFIRMADO EN CAJA</span>
+            <span class="caja-stat-value is-ok">{{ money(vivoEfectivo) }}</span>
+          </div>
+          <div class="caja-stat caja-stat--destacado">
+            <span class="caja-stat-label">ESPERADO (SISTEMA)</span>
+            <span class="caja-stat-value is-pending">{{ money(esperadoArqueo) }}</span>
+          </div>
+        </div>
+
+        <div class="caja-arqueo-form">
+          <ui-field label="EFECTIVO CONTADO (DECLARADO)" [required]="true">
+            <input class="field-input" type="number" min="0" step="0.01" [(ngModel)]="declarado" name="declarado" placeholder="0.00" />
+          </ui-field>
+
+          <div class="caja-diferencia"
+               *ngIf="diferenciaDeclarada !== null"
+               [ngClass]="diferenciaDeclarada === 0 ? 'caja-diferencia--ok' : 'caja-diferencia--mal'">
+            <span class="caja-diferencia-label">DIFERENCIA</span>
+            <span class="caja-diferencia-value">{{ diferenciaText }}</span>
+          </div>
+
+          <ui-field label="OBSERVACIONES DEL ARQUEO">
+            <span fieldSuffix class="caja-field-suffix">
+              {{ diferenciaDeclarada !== null && diferenciaDeclarada !== 0 ? '(OBLIGATORIAS)' : '(OPCIONALES)' }}
+            </span>
+            <input class="field-input" type="text" [(ngModel)]="obsCierre" name="obsCierre" placeholder="MOTIVO DE LA DIFERENCIA" autocomplete="off" />
+          </ui-field>
+
+          <p class="caja-alert caja-alert--error" *ngIf="cierreError" role="alert">{{ cierreError }}</p>
+
+          <div class="caja-apertura-actions">
+            <ui-button (click)="confirmarCerrar()" [disabled]="cerrando">
+              {{ cerrando ? 'CERRANDO…' : 'CONFIRMAR CIERRE Y ARQUEO' }}
+            </ui-button>
+            <ui-button variant="ghost" (click)="cancelarCerrar()">CANCELAR</ui-button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ Historial de sesiones ============ -->
+    <section class="caja-panel" aria-label="Historial de sesiones">
+      <header class="caja-panel-head">
+        <div class="caja-panel-head-info">
+          <span class="caja-panel-kicker">AUDITORÍA</span>
+          <h3 class="caja-panel-title">HISTORIAL DE SESIONES</h3>
+        </div>
+        <span class="caja-panel-count" *ngIf="sesiones.length">{{ sesiones.length }}</span>
+      </header>
+
+      <div class="caja-panel-body caja-panel-body--flush">
+        <div class="caja-toolbar">
+          <ui-field label="DESDE">
+            <input class="field-input" type="date" [(ngModel)]="desde" name="cajaDesde" />
+          </ui-field>
+          <ui-field label="HASTA">
+            <input class="field-input" type="date" [(ngModel)]="hasta" name="cajaHasta" />
+          </ui-field>
+          <ui-field label="ESTADO">
+            <select class="field-select" [(ngModel)]="estado" name="cajaEstado">
+              <option value="todos">TODOS</option>
+              <option value="abierta">ABIERTA</option>
+              <option value="cerrada">CERRADA</option>
+            </select>
+          </ui-field>
+          <div class="caja-toolbar-actions">
+            <ui-button (click)="cargarHistorial()" [disabled]="cargandoHist">
+              {{ cargandoHist ? 'CARGANDO…' : 'FILTRAR' }}
+            </ui-button>
+            <ui-button variant="ghost" (click)="limpiarHistorial()">LIMPIAR</ui-button>
+          </div>
+        </div>
+
+        <div class="table-card">
+          <div class="table-empty" *ngIf="cargandoHist">CARGANDO SESIONES…</div>
+          <div class="table-empty" *ngIf="!cargandoHist && !sesiones.length">SIN SESIONES EN EL RANGO SELECCIONADO</div>
+
+          <div class="table-scroll" *ngIf="!cargandoHist && sesiones.length">
+            <table class="caja-tabla">
+              <thead>
+                <tr>
+                  <th>ABIERTA</th>
+                  <th>PUNTO</th>
+                  <th>ABIERTURA</th>
+                  <th>ESTADO</th>
+                  <th class="col-num">FONDO</th>
+                  <th class="col-num">EFECTIVO</th>
+                  <th class="col-num">OTROS</th>
+                  <th class="col-num">TOTAL</th>
+                  <th>C / P / A</th>
+                  <th class="col-num">SISTEMA</th>
+                  <th class="col-num">DECLARADO</th>
+                  <th class="col-num">DIFERENCIA</th>
+                  <th>CIERRE</th>
+                  <th class="col-actions">ACCIONES</th>
+                </tr>
+              </thead>
+              <tbody>
+                <ng-container *ngFor="let s of sesiones">
+                  <tr>
+                    <td class="col-fecha">{{ s.abiertaAt }}</td>
+                    <td>
+                      <span class="pac">{{ s.consultorioNombre }}</span>
+                      <span class="pac-id">{{ s.consultorioCodigo }}</span>
+                    </td>
+                    <td class="col-mono">{{ s.abiertaPor }}</td>
+                    <td>
+                      <span class="caja-chip" [ngClass]="s.estado === 'abierta' ? 'caja-chip--open' : 'caja-chip--closed'">
+                        {{ s.estado | uppercase }}
+                      </span>
+                    </td>
+                    <td class="col-num">{{ money(s.montoInicial) }}</td>
+                    <td class="col-num">{{ s.totalEfectivo === null ? '—' : money(s.totalEfectivo) }}</td>
+                    <td class="col-num">{{ s.totalOtros === null ? '—' : money(s.totalOtros) }}</td>
+                    <td class="col-num">{{ s.totalGeneral === null ? '—' : money(s.totalGeneral) }}</td>
+                    <td class="col-num">{{ s.cobrosConfirmados }} / {{ s.cobrosPendientes }} / {{ s.cobrosAnulados }}</td>
+                    <td class="col-num">{{ s.montoSistema === null ? '—' : money(s.montoSistema) }}</td>
+                    <td class="col-num">{{ s.montoDeclarado === null ? '—' : money(s.montoDeclarado) }}</td>
+                    <td class="col-num" [ngClass]="s.diferencia !== null && s.diferencia !== 0 ? 'is-diferencia' : ''">
+                      {{ diferenciaHist(s) }}
+                    </td>
+                    <td class="col-fecha">{{ s.cerradaAt || '—' }}<span class="pac-id" *ngIf="s.cerradaPor">{{ s.cerradaPor }}</span></td>
+                    <td class="col-actions">
+                      <ui-button variant="ghost" size="sm" (click)="verRecibos(s)">
+                        {{ recibosDe === s.id ? 'OCULTAR' : 'RECIBOS' }}
+                      </ui-button>
+                    </td>
+                  </tr>
+                  <tr class="recibos-fila" *ngIf="recibosDe === s.id">
+                    <td colspan="14">
+                      <div class="caja-subpanel caja-subpanel--detalle">
+                        <div class="table-empty" *ngIf="recibosCargando">CARGANDO RECIBOS…</div>
+                        <div class="table-empty" *ngIf="!recibosCargando && !recibosList.length">SIN RECIBOS LIGADOS A ESTA SESIÓN</div>
+                        <div class="table-scroll" *ngIf="!recibosCargando && recibosList.length">
+                          <table class="caja-tabla">
+                            <thead>
+                              <tr>
+                                <th>FECHA</th>
+                                <th>PACIENTE</th>
+                                <th>MÉTODO</th>
+                                <th>REGISTRÓ</th>
+                                <th class="col-num">MONTO</th>
+                                <th>ESTADO</th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              <tr *ngFor="let r of recibosList" [class.is-void]="r.estado === 'anulado'">
+                                <td class="col-fecha">{{ r.fecha }}</td>
+                                <td><span class="pac">{{ r.pacienteNombre || r.pacienteId }}</span></td>
+                                <td>{{ r.metodoNombre || r.metodoCodigo || '—' }}</td>
+                                <td class="col-mono">{{ r.registradoPor || '—' }}</td>
+                                <td class="col-num">{{ money(r.monto) }}</td>
+                                <td><span [ngClass]="estadoClass(r.estado)">{{ r.estado | uppercase }}</span></td>
+                              </tr>
+                            </tbody>
+                          </table>
+                        </div>
+                      </div>
+                    </td>
+                  </tr>
+                </ng-container>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+  </div>
+</div>

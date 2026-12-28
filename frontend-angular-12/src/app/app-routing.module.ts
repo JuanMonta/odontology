@@ -88,6 +88,20 @@ const routes: Routes = [
           import('./features/especialidades/especialidades.module').then(m => m.EspecialidadesModule)
       },
       {
+        path: APP_ROUTE_SEGMENTS.facturacion,
+        canActivate: [PermisoGuard],
+        data: { permiso: 'COBROS_GESTIONAR' },
+        loadChildren: () =>
+          import('./features/facturacion/facturacion.module').then(m => m.FacturacionModule)
+      },
+      {
+        path: APP_ROUTE_SEGMENTS.caja,
+        canActivate: [PermisoGuard],
+        data: { permiso: 'COBROS_GESTIONAR' },
+        loadChildren: () =>
+          import('./features/caja/caja.module').then(m => m.CajaModule)
+      },
+      {
         path: APP_ROUTE_SEGMENTS.configuracion,
         canActivate: [PermisoGuard],
         data: { permiso: 'CFG_VER' },

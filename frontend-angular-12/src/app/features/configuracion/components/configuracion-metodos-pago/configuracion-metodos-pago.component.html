@@ -1,0 +1,101 @@
+<div class="metodos">
+  <div class="metodos-head">
+    <span class="metodos-count" *ngIf="(metodos$ | async)?.length">
+      {{ (metodos$ | async)?.length }} METODOS
+    </span>
+    <ui-cat-act icon="plus" [open]="creando" (click)="toggleCrear()">CREAR METODO</ui-cat-act>
+  </div>
+
+  <ui-cat-card
+    *ngIf="creando"
+    title="NUEVO METODO DE PAGO"
+    [error]="crearError"
+    (save)="onCrear()"
+    (cancel)="creando = false; crearError = ''"
+  >
+    <input
+      class="field-input"
+      type="text"
+      [(ngModel)]="nuevoNombre"
+      name="nuevoNombre"
+      placeholder="EJ. TRANSFERENCIA PICHINCHA / DEUNA"
+      autocomplete="off"
+    />
+    <div class="metodos-checks">
+      <label class="check">
+        <input type="checkbox" [(ngModel)]="nuevoRequiereRef" name="nuevoRequiereRef" />
+        <span>EXIGE REFERENCIA (N.º COMPROBANTE O ID DE TRANSACCION)</span>
+      </label>
+      <label class="check">
+        <input type="checkbox" [(ngModel)]="nuevoRequiereConf" name="nuevoRequiereConf" />
+        <span>NACE PENDIENTE HASTA CONFIRMAR EN EL BANCO</span>
+      </label>
+    </div>
+    <label class="orden-field">
+      <span class="orden-label">ORDEN (OPCIONAL)</span>
+      <input class="field-input" type="number" min="0" [(ngModel)]="nuevoOrden" name="nuevoOrden" />
+    </label>
+  </ui-cat-card>
+
+  <div class="metodos-list" *ngIf="(metodos$ | async)?.length; else sinMetodos">
+    <div
+      class="metodo-item"
+      *ngFor="let m of metodos$ | async; trackBy: trackMetodo"
+      [class.is-open]="editandoCode === m.code"
+      [class.is-off]="!m.activo"
+    >
+      <div class="metodo-row">
+        <span class="metodo-lamp" [class.is-on]="m.activo" aria-hidden="true"></span>
+        <span class="metodo-name">{{ m.nombre }}</span>
+        <span class="metodo-code">{{ m.code }}</span>
+        <span class="metodo-tag" *ngIf="m.requiereReferencia">REFERENCIA</span>
+        <span class="metodo-tag" *ngIf="m.requiereConfirmacion">PENDIENTE HASTA CONFIRMAR</span>
+        <span class="metodo-state" [class.is-off]="!m.activo">{{ m.activo ? 'ACTIVO' : 'INACTIVO' }}</span>
+        <ui-cat-act icon="pencil" [open]="editandoCode === m.code" (click)="onEditar(m)">EDITAR</ui-cat-act>
+        <button class="metodo-toggle" type="button" (click)="onAlternar(m)" [disabled]="alternandoCode === m.code">
+          {{ m.activo ? 'DESACTIVAR' : 'ACTIVAR' }}
+        </button>
+      </div>
+
+      <div class="metodo-edit" *ngIf="editandoCode === m.code">
+        <input
+          class="field-input"
+          type="text"
+          [(ngModel)]="editNombre"
+          name="editNombre"
+          placeholder="NOMBRE DEL METODO"
+          autocomplete="off"
+        />
+        <div class="metodos-checks">
+          <label class="check">
+            <input type="checkbox" [(ngModel)]="editRequiereRef" name="editRequiereRef" />
+            <span>EXIGE REFERENCIA</span>
+          </label>
+          <label class="check">
+            <input type="checkbox" [(ngModel)]="editRequiereConf" name="editRequiereConf" />
+            <span>NACE PENDIENTE HASTA CONFIRMAR</span>
+          </label>
+        </div>
+        <label class="orden-field">
+          <span class="orden-label">ORDEN</span>
+          <input class="field-input" type="number" min="0" [(ngModel)]="editOrden" name="editOrden" />
+        </label>
+        <p class="form-error" *ngIf="editError" role="alert">{{ editError }}</p>
+        <div class="metodo-actions">
+          <button class="btn-ghost-sm" type="button" (click)="contraer()">CANCELAR</button>
+          <button class="btn-amber" type="button" [disabled]="guardando" (click)="onGuardarEdicion()">
+            {{ guardando ? 'GUARDANDO…' : 'GUARDAR' }}
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <ng-template #sinMetodos>
+    <div class="metodos-empty">SIN METODOS DE PAGO CONFIGURADOS</div>
+  </ng-template>
+
+  <p class="metodos-hint">
+    LOS METODOS NO SE BORRAN: SE DESACTIVAN PARA CONSERVAR LOS RECIBOS HISTORICOS.
+  </p>
+</div>

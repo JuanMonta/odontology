@@ -2,6 +2,7 @@ package api.controllers;
 
 import api.dto.AbonoDto;
 import api.dto.AccountEntryDto;
+import api.dto.AnulacionDto;
 import api.dto.AuditoriaFirmaDto;
 import api.dto.EvolucionDto;
 import api.dto.HclDto;
@@ -71,6 +72,17 @@ public class PacientesController {
     @PostMapping("/{id}/abonos")
     public AccountEntryDto addAbono(@PathVariable String id, @RequestBody AbonoDto abono) {
         return pacientesService.addAbono(id, abono);
+    }
+
+    @PatchMapping("/{id}/abonos/{entryId}/confirmar")
+    public AccountEntryDto confirmarAbono(@PathVariable String id, @PathVariable Long entryId) {
+        return pacientesService.confirmarAbono(id, entryId);
+    }
+
+    @PatchMapping("/{id}/abonos/{entryId}/anular")
+    public AccountEntryDto anularAbono(@PathVariable String id, @PathVariable Long entryId,
+                                       @RequestBody AnulacionDto dto) {
+        return pacientesService.anularAbono(id, entryId, dto.motivo());
     }
 
     @GetMapping("/{id}/hclinica")

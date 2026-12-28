@@ -666,3 +666,133 @@
 .ledger-amount--pay {
   color: var(--green);
 }
+
+/* ============ Cobros: estado, referencia y acciones ============ */
+.abono-hint {
+  margin: 0;
+  font-family: var(--font-flap);
+  font-size: 0.66em;
+  letter-spacing: 0.08em;
+  color: var(--amber);
+}
+
+.abono-error {
+  margin: 0;
+  font-family: var(--font-flap);
+  font-size: 0.66em;
+  letter-spacing: 0.08em;
+  color: var(--red, #e05757);
+}
+
+.ledger-row--pending {
+  border-left: 2px solid var(--amber);
+  padding-left: 8px;
+}
+
+.ledger-row--void {
+  opacity: 0.6;
+}
+
+.ledger-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.ledger-metodo {
+  font-family: var(--font-flap);
+  font-size: 0.64em;
+  letter-spacing: 0.12em;
+  color: var(--steel-300);
+  text-transform: uppercase;
+}
+
+.ledger-ref {
+  font-family: var(--font-flap);
+  font-size: 0.62em;
+  letter-spacing: 0.08em;
+  color: var(--steel-500);
+}
+
+.ledger-state {
+  font-family: var(--font-flap);
+  font-size: 0.6em;
+  letter-spacing: 0.12em;
+  padding: 1px 6px;
+  border: 1px solid rgba(var(--veil-rgb), 0.2);
+  border-radius: 3px;
+  color: var(--green);
+}
+
+.ledger-state.is-pending {
+  color: var(--amber);
+  border-color: rgba(var(--accent-rgb), 0.45);
+}
+
+.ledger-state.is-void {
+  color: var(--red, #e05757);
+  border-color: rgba(224, 87, 87, 0.45);
+}
+
+.ledger-void {
+  margin-top: 3px;
+  font-family: var(--font-flap);
+  font-size: 0.62em;
+  letter-spacing: 0.08em;
+  color: var(--red, #e05757);
+}
+
+.ledger-side {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.ledger-amount--void {
+  color: var(--steel-500);
+  text-decoration: line-through;
+}
+
+.ledger-actions {
+  display: flex;
+  gap: 6px;
+}
+
+.ledger-btn {
+  font-family: var(--font-flap);
+  font-size: 0.6em;
+  letter-spacing: 0.1em;
+  padding: 4px 8px;
+  background: transparent;
+  border: 1px solid rgba(var(--veil-rgb), 0.18);
+  border-radius: 3px;
+  color: var(--steel-300);
+  cursor: pointer;
+}
+
+.ledger-btn:hover {
+  color: var(--flap-ink);
+  border-color: rgba(var(--accent-rgb), 0.5);
+}
+
+.ledger-btn--void:hover {
+  color: var(--red, #e05757);
+  border-color: rgba(224, 87, 87, 0.5);
+}
+
+.ledger-anular {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.ledger-anular .abono-input {
+  padding: 6px 8px;
+  font-size: 0.7em;
+  min-width: 170px;
+}
+

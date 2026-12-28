@@ -1,13 +1,14 @@
 <ui-panel
-  *ngIf="settings || section === 'roles'"
+  *ngIf="settings || section === 'roles' || section === 'pagos'"
   [kicker]="sectionMeta(section)?.sub ?? ''"
   [title]="sectionMeta(section)?.label ?? ''"
   [showClose]="false"
 >
   <app-configuracion-roles *ngIf="section === 'roles'"></app-configuracion-roles>
+  <app-configuracion-metodos-pago *ngIf="section === 'pagos'"></app-configuracion-metodos-pago>
   <app-configuracion-respaldo *ngIf="section === 'respaldo'"></app-configuracion-respaldo>
 
-  <form class="form" *ngIf="section !== 'roles' && section !== 'respaldo'" (ngSubmit)="onSubmit()" novalidate>
+  <form class="form" *ngIf="section !== 'roles' && section !== 'pagos' && section !== 'respaldo'" (ngSubmit)="onSubmit()" novalidate>
     <!-- DATOS DEL CONSULTORIO -->
     <div class="form-grid" *ngIf="section === 'clinica'">
       <ui-field label="NOMBRE DEL CONSULTORIO" [required]="true" [full]="true">
@@ -217,7 +218,7 @@
     <p class="form-error" *ngIf="error" role="alert">NOMBRE Y RUC SON OBLIGATORIOS</p>
   </form>
 
-  <div panelActions class="panel-actions" *ngIf="section !== 'roles' && section !== 'respaldo'">
+  <div panelActions class="panel-actions" *ngIf="section !== 'roles' && section !== 'pagos' && section !== 'respaldo'">
     <ui-button (click)="onSubmit()">GUARDAR CAMBIOS</ui-button>
   </div>
 </ui-panel>

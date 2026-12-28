@@ -18,6 +18,8 @@ export const APP_ROUTE_SEGMENTS = {
   usuarios: 'usuarios',
   turnos: 'turnos',
   especialidades: 'especialidades',
+  facturacion: 'facturacion',
+  caja: 'caja',
   reportes: 'reportes',
   configuracion: 'configuracion',
   wildcard: '**'
@@ -35,6 +37,8 @@ export const APP_ROUTES = {
   usuarios: '/' + APP_ROUTE_SEGMENTS.usuarios,
   turnos: '/' + APP_ROUTE_SEGMENTS.turnos,
   especialidades: '/' + APP_ROUTE_SEGMENTS.especialidades,
+  facturacion: '/' + APP_ROUTE_SEGMENTS.facturacion,
+  caja: '/' + APP_ROUTE_SEGMENTS.caja,
   reportes: '/' + APP_ROUTE_SEGMENTS.reportes,
   configuracion: '/' + APP_ROUTE_SEGMENTS.configuracion
 } as const;

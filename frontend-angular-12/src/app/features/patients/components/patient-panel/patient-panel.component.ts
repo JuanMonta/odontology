@@ -1,5 +1,5 @@
-import { ChangeDetectionStrategy, Component, EventEmitter, Input, OnChanges, Output } from '@angular/core';
-import { Observable } from 'rxjs';
+import { ChangeDetectionStrategy, Component, EventEmitter, Input, OnChanges, OnDestroy, OnInit, Output } from '@angular/core';
+import { Observable, Subscription } from 'rxjs';
 import {
   AccountEntry,
   Patient,
@@ -7,7 +7,10 @@ import {
   PatientDraft,
   PatientDetail
 } from '../../../../core/models/patient.model';
+import { MetodoPago } from '../../../../core/models/metodo-pago.model';
 import { PatientsHttpService } from '../../services/patients-http.service';
+import { MetodosPagoHttpService } from '../../../../core/services/metodos-pago-http.service';
+import { AuthStore } from '../../../../core/auth/auth.store';
 import { clearPatientFormDraft } from '../../../../shared/patient-form/patient-form.component';
 import { formatMoney } from '../../../../core/utils/format';
 
@@ -19,7 +22,7 @@ type Tab = 'historial' | 'evolucion' | 'ficha' | 'cuentas';
   styleUrls: ['./patient-panel.component.css'],
   changeDetection: ChangeDetectionStrategy.OnPush
 })
-export class PatientPanelComponent implements OnChanges {
+export class PatientPanelComponent implements OnChanges, OnInit, OnDestroy {
   @Input() patient: Patient | null = null;
   @Input() creating = false;
   @Input() showActions = true;
@@ -31,8 +34,22 @@ export class PatientPanelComponent implements OnChanges {
   detail$: Observable<PatientDetail> | null = null;
   tab: Tab = 'ficha';
   editMode = false;
+
   abonoOpen = false;
   abonoAmount = 100;
+  abonoMetodo = 'EFECTIVO';
+  abonoReferencia = '';
+  abonoFactura = '';
+  abonoError = '';
+  abonoSaving = false;
+  metodos: MetodoPago[] = [];
+
+  anulandoId: number | null = null;
+  anulandoMotivo = '';
+  anulandoError = '';
+  anulandoSaving = false;
+
+  private metodosSub?: Subscription;
 
   tabs: { id: Tab; label: string }[] = [
     { id: 'historial', label: 'HISTORIAL' },
@@ -41,11 +58,30 @@ export class PatientPanelComponent implements OnChanges {
     { id: 'cuentas', label: 'CUENTAS' }
   ];
 
-  constructor(private service: PatientsHttpService) {}
+  constructor(
+    private service: PatientsHttpService,
+    private metodosService: MetodosPagoHttpService,
+    private auth: AuthStore
+  ) {}
+
+  ngOnInit(): void {
+    this.metodosService.cargarActivos();
+    this.metodosSub = this.metodosService.activos$.subscribe(list => {
+      this.metodos = list || [];
+      if (this.metodos.length && !this.metodos.some(m => m.code === this.abonoMetodo)) {
+        this.abonoMetodo = this.metodos[0].code;
+      }
+    });
+  }
+
+  ngOnDestroy(): void {
+    this.metodosSub?.unsubscribe();
+  }
 
   ngOnChanges(): void {
     this.editMode = false;
     this.abonoOpen = false;
+    this.abonoError = '';
     if (this.patient) {
       this.detail$ = this.service.patientDetail$(this.patient.id);
     } else {
@@ -80,9 +116,42 @@ export class PatientPanelComponent implements OnChanges {
   }
 
   balance(entries: AccountEntry[]): number {
-    const charges = entries.filter(e => e.type === 'charge').reduce((s, e) => s + e.amount, 0);
-    const payments = entries.filter(e => e.type === 'payment').reduce((s, e) => s + e.amount, 0);
+    const charges = entries
+      .filter(e => e.type === 'charge' && e.estado !== 'anulado')
+      .reduce((s, e) => s + e.amount, 0);
+    // Solo el cobro confirmado reduce la deuda; pendiente y anulado no.
+    const payments = entries
+      .filter(e => e.type === 'payment' && (e.estado === undefined || e.estado === 'confirmado'))
+      .reduce((s, e) => s + e.amount, 0);
     return charges - payments;
+  }
+
+  /** Solo cobra quien tiene el permiso financiero. */
+  puedeCobrar(): boolean {
+    return this.auth.tienePermiso('COBROS_GESTIONAR');
+  }
+
+  /** Metodo elegido en el formulario de cobro. */
+  metodoSeleccionado(): MetodoPago | null {
+    return this.metodos.find(m => m.code === this.abonoMetodo) ?? null;
+  }
+
+  exigeReferencia(): boolean {
+    return !!this.metodoSeleccionado()?.requiereReferencia;
+  }
+
+  requiereConfirmacion(): boolean {
+    return !!this.metodoSeleccionado()?.requiereConfirmacion;
+  }
+
+  estadoLabel(entry: AccountEntry): string {
+    const estado = entry.estado ?? 'confirmado';
+    const map: Record<string, string> = {
+      confirmado: 'CONFIRMADO',
+      pendiente: 'PENDIENTE',
+      anulado: 'ANULADO'
+    };
+    return map[estado] ?? estado.toUpperCase();
   }
 
   fmtMoney(n: number): string {
@@ -112,10 +181,98 @@ export class PatientPanelComponent implements OnChanges {
   }
 
   confirmAbono(): void {
-    if (this.patient && this.abonoAmount > 0) {
-      this.service.addPayment(this.patient.id, this.abonoAmount);
-      this.abonoOpen = false;
-      this.abonoAmount = 100;
+    if (!this.patient) {
+      return;
+    }
+    if (!this.abonoAmount || this.abonoAmount <= 0) {
+      this.abonoError = 'EL MONTO DEL COBRO DEBE SER MAYOR A CERO';
+      return;
+    }
+    if (!this.abonoMetodo) {
+      this.abonoError = 'SELECCIONA UN METODO DE PAGO';
+      return;
+    }
+    if (this.exigeReferencia() && !this.abonoReferencia.trim()) {
+      this.abonoError = 'ESTE METODO EXIGE UNA REFERENCIA';
+      return;
+    }
+
+    this.abonoError = '';
+    this.abonoSaving = true;
+    this.service.addPayment(this.patient.id, {
+      monto: this.abonoAmount,
+      metodo: this.abonoMetodo,
+      referencia: this.abonoReferencia.trim() || null,
+      facturaNumero: this.abonoFactura.trim() || null
+    }).subscribe({
+      next: () => {
+        this.abonoOpen = false;
+        this.abonoAmount = 100;
+        this.abonoReferencia = '';
+        this.abonoFactura = '';
+        this.abonoSaving = false;
+        this.abonoMetodo = this.metodos.length ? this.metodos[0].code : 'EFECTIVO';
+        this.recargarDetalle();
+      },
+      error: (err: { error?: { message?: string }; message?: string }) => {
+        this.abonoError = err?.error?.message || 'NO SE PUDO REGISTRAR EL COBRO';
+        this.abonoSaving = false;
+      }
+    });
+  }
+
+  confirmarCobro(entry: AccountEntry): void {
+    if (!this.patient) {
+      return;
+    }
+    this.service.confirmPayment(this.patient.id, entry.id).subscribe({
+      next: () => this.recargarDetalle(),
+      error: (err: { error?: { message?: string }; message?: string }) => {
+        this.abonoError = err?.error?.message || 'NO SE PUDO CONFIRMAR EL COBRO';
+      }
+    });
+  }
+
+  pedirAnular(entry: AccountEntry): void {
+    this.anulandoId = entry.id;
+    this.anulandoMotivo = '';
+    this.anulandoError = '';
+  }
+
+  cancelarAnular(): void {
+    this.anulandoId = null;
+    this.anulandoMotivo = '';
+    this.anulandoError = '';
+  }
+
+  confirmarAnular(entry: AccountEntry): void {
+    if (!this.patient || this.anulandoSaving) {
+      return;
+    }
+    const motivo = this.anulandoMotivo.trim();
+    if (!motivo) {
+      this.anulandoError = 'LA ANULACION REQUIERE UN MOTIVO';
+      return;
+    }
+    this.anulandoSaving = true;
+    this.anulandoError = '';
+    this.service.annulPayment(this.patient.id, entry.id, motivo).subscribe({
+      next: () => {
+        this.anulandoSaving = false;
+        this.cancelarAnular();
+        this.recargarDetalle();
+      },
+      error: (err: { error?: { message?: string }; message?: string }) => {
+        this.anulandoError = err?.error?.message || 'NO SE PUDO ANULAR EL COBRO';
+        this.anulandoSaving = false;
+      }
+    });
+  }
+
+  /** El backend invalido la cache del detalle: se vuelve a pedir. */
+  private recargarDetalle(): void {
+    if (this.patient) {
+      this.detail$ = this.service.patientDetail$(this.patient.id);
     }
   }
 

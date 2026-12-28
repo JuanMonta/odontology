@@ -12,6 +12,7 @@ import api.dto.ReportePacienteAtendidoDto;
 import api.dto.ReportePacientesAtendidosDto;
 import api.dto.ReporteProduccionDto;
 import api.dto.ReporteProduccionItemDto;
+import api.dto.ReporteTotalMetodoDto;
 import api.entities.AccountEntry;
 import api.entities.Appointment;
 import api.entities.Categoria;
@@ -137,7 +138,12 @@ public class ReporteService {
     @Transactional(readOnly = true)
     public ReporteFlujoDto flujoCaja(LocalDate desde, LocalDate hasta) {
         validarRango(desde, hasta);
-        List<AccountEntry> movimientos = accountRepository.findByFechaBetweenOrderByFechaAsc(desde, hasta);
+        // Un cobro anulado no forma parte del flujo: se excluye de entrada y
+        // sigue visible en el expediente del paciente para auditoria.
+        List<AccountEntry> movimientos = accountRepository.findByFechaBetweenOrderByFechaAsc(desde, hasta)
+                .stream()
+                .filter(e -> e.getEstado() != AccountEntry.Estado.anulado)
+                .toList();
 
         Map<LocalDate, List<AccountEntry>> porDia = movimientos.stream()
                 .collect(Collectors.groupingBy(AccountEntry::getFecha, TreeMap::new, Collectors.toList()));
@@ -145,22 +151,30 @@ public class ReporteService {
         List<ReporteFlujoItemDto> filas = new ArrayList<>();
         BigDecimal totalCargos = BigDecimal.ZERO;
         BigDecimal totalPagos = BigDecimal.ZERO;
-        BigDecimal pagosEfectivo = BigDecimal.ZERO;
-        BigDecimal pagosTarjeta = BigDecimal.ZERO;
 
         for (Map.Entry<LocalDate, List<AccountEntry>> e : porDia.entrySet()) {
             BigDecimal cargos = sumarPorTipo(e.getValue(), AccountEntry.Tipo.charge);
             BigDecimal pagos = sumarPorTipo(e.getValue(), AccountEntry.Tipo.payment);
             totalCargos = totalCargos.add(cargos);
             totalPagos = totalPagos.add(pagos);
-            pagosEfectivo = pagosEfectivo.add(sumarPorMetodo(e.getValue(), AccountEntry.Metodo.EFECTIVO));
-            pagosTarjeta = pagosTarjeta.add(sumarPorMetodo(e.getValue(), AccountEntry.Metodo.TARJETA));
             filas.add(new ReporteFlujoItemDto(e.getKey(), cargos, pagos, cargos.subtract(pagos)));
         }
 
+        Map<String, BigDecimal> totalesPorMetodo = totalesPorMetodo(movimientos);
+        Map<String, String> nombresPorMetodo = nombresPorMetodo(movimientos);
+        List<ReporteTotalMetodoDto> pagosPorMetodo = totalesPorMetodo.entrySet().stream()
+                .map(en -> new ReporteTotalMetodoDto(
+                        en.getKey(),
+                        nombresPorMetodo.getOrDefault(en.getKey(), en.getKey()),
+                        en.getValue()))
+                .toList();
+
         return new ReporteFlujoDto(
                 filas, totalCargos, totalPagos, totalCargos.subtract(totalPagos),
-                pagosEfectivo, pagosTarjeta, desde, hasta);
+                totalesPorMetodo.getOrDefault("EFECTIVO", BigDecimal.ZERO),
+                totalesPorMetodo.getOrDefault("TARJETA", BigDecimal.ZERO),
+                pagosPorMetodo,
+                desde, hasta);
     }
 
     // ------------------------------------------------------------------
@@ -378,17 +392,44 @@ public class ReporteService {
     private static BigDecimal sumarPorTipo(List<AccountEntry> movs, AccountEntry.Tipo tipo) {
         return movs.stream()
                 .filter(e -> e.getTipo() == tipo)
+                // Un cobro pendiente aun no es dinero: solo suma el confirmado.
+                .filter(e -> tipo == AccountEntry.Tipo.charge || esConfirmado(e))
                 .map(AccountEntry::getMonto)
                 .filter(m -> m != null)
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
     }
 
-    private static BigDecimal sumarPorMetodo(List<AccountEntry> movs, AccountEntry.Metodo metodo) {
+    /** Totales de cobros confirmados agrupados por codigo de metodo. */
+    private static Map<String, BigDecimal> totalesPorMetodo(List<AccountEntry> movs) {
         return movs.stream()
-                .filter(e -> e.getMetodo() == metodo)
-                .map(AccountEntry::getMonto)
-                .filter(m -> m != null)
-                .reduce(BigDecimal.ZERO, BigDecimal::add);
+                .filter(e -> e.getTipo() == AccountEntry.Tipo.payment)
+                .filter(ReporteService::esConfirmado)
+                .filter(e -> e.getMonto() != null)
+                .collect(Collectors.groupingBy(
+                        ReporteService::codigoMetodo,
+                        TreeMap::new,
+                        Collectors.reducing(BigDecimal.ZERO, AccountEntry::getMonto, BigDecimal::add)));
+    }
+
+    /** Nombre visible del metodo: el congelado en el movimiento o el codigo. */
+    private static Map<String, String> nombresPorMetodo(List<AccountEntry> movs) {
+        return movs.stream()
+                .filter(e -> e.getMetodoCodigo() != null && e.getMetodoNombre() != null)
+                .collect(Collectors.toMap(
+                        AccountEntry::getMetodoCodigo,
+                        AccountEntry::getMetodoNombre,
+                        (anterior, nuevo) -> anterior));
+    }
+
+    private static String codigoMetodo(AccountEntry e) {
+        if (e.getMetodoCodigo() != null) {
+            return e.getMetodoCodigo();
+        }
+        return e.getMetodo() != null ? e.getMetodo().name() : "OTRO";
+    }
+
+    private static boolean esConfirmado(AccountEntry e) {
+        return e.getEstado() == null || e.getEstado() == AccountEntry.Estado.confirmado;
     }
 
     private static <T, K> Map<K, T> indexar(List<T> lista, Function<T, K> clave) {

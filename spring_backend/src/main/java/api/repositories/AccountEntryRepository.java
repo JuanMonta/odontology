@@ -19,6 +19,14 @@ public interface AccountEntryRepository extends JpaRepository<AccountEntry, Long
 
     List<AccountEntry> findAllByOrderByFechaAsc();
 
+    List<AccountEntry> findByTipoOrderByFechaDescIdDesc(AccountEntry.Tipo tipo);
+
+    List<AccountEntry> findByTipoAndFechaBetweenOrderByFechaDescIdDesc(
+            AccountEntry.Tipo tipo, LocalDate desde, LocalDate hasta);
+
+    /** Cobros ligados a una sesion de caja (verificacion del arqueo). */
+    List<AccountEntry> findByCajaSesionIdOrderByFechaDescIdDesc(Long cajaSesionId);
+
     @Query("select coalesce(sum(e.monto), 0) from AccountEntry e "
             + "where e.pacienteId = :pacienteId and e.tipo = :tipo")
     BigDecimal sumByPacienteIdAndTipo(@Param("pacienteId") String pacienteId,

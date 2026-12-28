@@ -24,6 +24,7 @@ public class CatalogSnapshotService {
     public static final String ENTIDAD_ROL = "ROL";
     public static final String ENTIDAD_CATEGORIA = "CATEGORIA";
     public static final String ENTIDAD_ESPECIALIDAD = "ESPECIALIDAD";
+    public static final String ENTIDAD_METODO_PAGO = "METODO_PAGO";
 
     public static final String ACCION_CREAR = "CREAR";
     public static final String ACCION_EDITAR = "EDITAR";
