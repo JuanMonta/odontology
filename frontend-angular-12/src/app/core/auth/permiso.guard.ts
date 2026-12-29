@@ -18,6 +18,13 @@ export class PermisoGuard implements CanActivate {
       return this.router.createUrlTree([APP_ROUTES.login]);
     }
     if (permiso && !this.auth.tienePermiso(permiso)) {
+      // Si el propio dashboard es el que falta, redirigir a dashboard seria
+      // un bucle de navegacion (router-outlet vacio = pantalla blanca).
+      // Se cierra la sesion local invalida y se vuelve al login.
+      if (route.routeConfig?.path === APP_ROUTES.dashboard) {
+        this.auth.logout();
+        return this.router.createUrlTree([APP_ROUTES.login]);
+      }
       return this.router.createUrlTree([APP_ROUTES.dashboard]);
     }
     return true;

@@ -13,7 +13,10 @@ import org.springframework.context.annotation.Configuration;
 public class JwtConfig {
 
     @Bean
-    public JwtUtil jwtUtil(@Value("${app.jwt.secret}") String secret) {
-        return new JwtUtil(secret);
-    }
+        public JwtUtil jwtUtil(
+                @Value("${app.jwt.secret}") String secret,
+                @Value("${app.jwt.issuer}") String issuer,
+                @Value("${app.jwt.audience}") String audience) {
+            return new JwtUtil(secret, issuer, audience);
+        }
 }

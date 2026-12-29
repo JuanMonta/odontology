@@ -115,6 +115,14 @@ async salir(): Promise<void> {
     }
     try {
       const parsed = JSON.parse(raw);
+      // Ficha legacy (anterior a la cookie HttpOnly): no guardaba `perms`.
+      // Si se acepta, la app se cree logueada pero el PermisoGuard la rebota
+      // en bucle hacia el dashboard y deja la pantalla en blanco. Se descarta
+      // para que el login vuelva a pedir credenciales y reconstruya la ficha.
+      if (!Array.isArray(parsed.perms) || parsed.perms.length === 0) {
+        localStorage.removeItem(USER_KEY);
+        return null;
+      }
       return {
         id: parsed.id ?? parsed.code ?? '',
         code: parsed.code ?? '',

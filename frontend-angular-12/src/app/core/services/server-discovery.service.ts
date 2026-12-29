@@ -1,5 +1,5 @@
 import { Injectable } from '@angular/core';
-import { refrescarApiBase, MATRIZ_PUERTOS, IP_SIMULADA } from '../config/api.config';
+import { refrescarApiBase, MATRIZ_PUERTOS, IP_SIMULADA, esPrivateIP, esSpaEnApp } from '../config/api.config';
 
 const STORAGE_KEY = 'saas_api_base';
 
@@ -24,8 +24,13 @@ export class ServerDiscoveryService {
 
   constructor() {
     const qp = new URLSearchParams(window.location.search).get('apiBase');
-    if (qp) { this.guardar(qp); this.apiBase = qp; }
-    else { this.apiBase = localStorage.getItem(STORAGE_KEY); }
+    const qpValida = qp && !(esSpaEnApp() && esPrivateIP(qp)) ? qp : null;
+    if (qpValida) { this.guardar(qpValida); this.apiBase = qpValida; return; }
+    const stored = localStorage.getItem(STORAGE_KEY);
+    const storedValida = stored && !(esSpaEnApp() && esPrivateIP(stored)) ? stored : null;
+    // Bajo /app/ la API es del mismo origen (/api/v1) hasta que un override
+    // explicito diga otra cosa: no se lanza el barrido de la LAN al arrancar.
+    this.apiBase = esSpaEnApp() ? '/api/v1' : storedValida;
   }
 
   getApiBase(): string | null { return this.apiBase; }
