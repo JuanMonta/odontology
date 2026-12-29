@@ -18,12 +18,6 @@ import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 
 import jakarta.servlet.http.HttpServletResponse;
-import java.net.Inet4Address;
-import java.net.InetAddress;
-import java.net.NetworkInterface;
-import java.net.SocketException;
-import java.util.ArrayList;
-import java.util.Collections;
 import java.util.List;
 
 /**
@@ -42,7 +36,25 @@ import java.util.List;
 public class SecurityConfig {
 
     private final JwtAuthFilter jwtAuthFilter;
-    private final ClientGateFilter clientGateFilter;
+        private final ClientGateFilter clientGateFilter;
+
+        /** Orígenes explícitos: sin patrones con comodín ni credenciales acopladas a `*`. */
+        private static final List<String> ORIGENES_PERMITIDOS = List.of(
+                "http://localhost:4200",
+                "http://127.0.0.1:4200",
+                "http://192.168.1.2:4200",
+                "http://192.168.1.2:8001"
+        );
+
+        /** Cabeceras que realmente usa el SPA web, el escritorio y el cliente no navegador. */
+        private static final List<String> CABECERS_PERMITIDOS = List.of(
+                "Accept",
+                "Authorization",
+                "Content-Type",
+                "X-SaaS-Client",
+                "X-SaaS-Desktop",
+                "X-Requested-With"
+        );
 
     /**
      * El portero de clientes se agrega a la cadena de seguridad, no como filtro
@@ -228,45 +240,17 @@ public class SecurityConfig {
     }
 
     @Bean
-    public CorsConfigurationSource corsConfigurationSource() {
-        CorsConfiguration config = new CorsConfiguration();
-        config.setAllowedOrigins(List.of("http://localhost:4200", "http://127.0.0.1:4200", "http://192.68.1.2:4200", "http://192.68.1.2:8001", "http://192.68.1.2:8002", "http://192.68.1.2:8003", "http://192.68.1.2:8004", "http://192.68.1.2:8005", "http://192.68.1.2:8006", "http://192.68.1.2:8007", "http://192.68.1.2:8008", "http://192.68.1.2:8009", "http://192.68.1.2:8010"));
-        // Ademas de localhost y la IP simulada, se aceptan las IP reales de este
-        // equipo: una estacion en la LAN abre http://<ip-lan>:4200 y su Origin
-        // debe estar permitido o el navegador bloquea hasta /health, y la app
-        // muestra SIN CONEXION aunque el backend este arriba.
-        List<String> patronesOrigen = new ArrayList<>(List.of(
-                "http://192.68.1.2:*", "http://localhost:*", "http://127.0.0.1:*", "capacitor://*"));
-        for (String ip : ipsLocales()) {
-            patronesOrigen.add("http://" + ip + ":*");
+        public CorsConfigurationSource corsConfigurationSource() {
+            CorsConfiguration config = new CorsConfiguration();
+            config.setAllowedOrigins(ORIGENES_PERMITIDOS);
+            config.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
+            config.setAllowedHeaders(CABECERS_PERMITIDOS);
+            config.setAllowCredentials(true);
+            // El escritorio sigue usando Bearer; el web usa cookie y no necesita esta
+            // cabecera expuesta, pero se mantiene para no romper esa integración.
+            config.addExposedHeader("Authorization");
+            UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
+            source.registerCorsConfiguration("/**", config);
+            return source;
         }
-        config.setAllowedOriginPatterns(patronesOrigen);
-        config.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
-        config.setAllowedHeaders(List.of("*"));
-        config.setAllowCredentials(true);
-        config.addExposedHeader("Authorization");
-        UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
-        source.registerCorsConfiguration("/**", config);
-        return source;
     }
-
-    /** IPv4 de las interfaces activas de este equipo (sin loopback ni link-local). */
-    private static List<String> ipsLocales() {
-        List<String> ips = new ArrayList<>();
-        try {
-            for (NetworkInterface nic : Collections.list(NetworkInterface.getNetworkInterfaces())) {
-                if (!nic.isUp() || nic.isLoopback()) {
-                    continue;
-                }
-                for (InetAddress dir : Collections.list(nic.getInetAddresses())) {
-                    if (dir instanceof Inet4Address && !dir.isLoopbackAddress() && !dir.isLinkLocalAddress()) {
-                        ips.add(dir.getHostAddress());
-                    }
-                }
-            }
-        } catch (SocketException e) {
-            // Sin interfaces legibles se sigue con localhost + IP simulada
-        }
-        return ips;
-    }
-}

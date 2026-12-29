@@ -15,31 +15,40 @@ const USER_KEY = 'sas_odonto_usuario';
  */
 @Injectable({ providedIn: 'root' })
 export class AuthStore {
-  private readonly user$ = new BehaviorSubject<Usuario | null>(this.readUser());
+  private userSubject: BehaviorSubject<Usuario | null>;
 
   constructor(private readonly authApi: AuthApiService) {
     limpiarTokenLegacy();
+    // Limpiar usuario legacy de WebView2 ANTES de leer la sesión,
+    // para que readUser() no tome datos caducados de WebView2 localStorage.
+    try {
+      localStorage.removeItem('sas_odonto_usuario');
+    } catch {
+      // almacenamiento no disponible
+    }
+    // Ahora sí inicializar el BehaviorSubject con la sesión limpia.
+    this.userSubject = new BehaviorSubject<Usuario | null>(this.readUser());
   }
 
   get usuario(): Usuario | null {
-    return this.user$.getValue();
+    return this.userSubject.getValue();
   }
 
   isLoggedIn(): boolean {
-    return !!this.user$.getValue();
+    return !!this.userSubject.getValue();
   }
 
   usuario$(): Observable<Usuario | null> {
-    return this.user$.asObservable();
+    return this.userSubject.asObservable();
   }
 
   esAdmin(): Observable<boolean> {
-    return this.user$.pipe(map(u => !!u && u.role === 'administrador'));
+    return this.userSubject.pipe(map(u => !!u && u.role === 'administrador'));
   }
 
   /** Permisos RBAC de la sesión (vienen del usuario en el login o /me). */
   permisos(): string[] {
-    return this.user$.getValue()?.perms ?? [];
+    return this.userSubject.getValue()?.perms ?? [];
   }
 
   tienePermiso(permiso: string): boolean {
@@ -48,7 +57,7 @@ export class AuthStore {
   }
 
   tienePermiso$(permiso: string): Observable<boolean> {
-    return this.user$.pipe(map(() => this.tienePermiso(permiso)));
+    return this.userSubject.pipe(map(() => this.tienePermiso(permiso)));
   }
 
   esSuperAdmin(): boolean {
@@ -84,13 +93,13 @@ export class AuthStore {
       };
     }
     localStorage.setItem(USER_KEY, JSON.stringify(user));
-    this.user$.next(user);
+    this.userSubject.next(user);
     limpiarTokenLegacy();
   }
 
   logout(): void {
     limpiarDatosDeSesion();
-    this.user$.next(null);
+    this.userSubject.next(null);
   }
 
   /** Salida completa: invalida la sesión en el servidor (cookie) y limpia el cliente. */
@@ -105,7 +114,7 @@ async salir(): Promise<void> {
 
   refrescar(usuario: Usuario): void {
     localStorage.setItem(USER_KEY, JSON.stringify(usuario));
-    this.user$.next(usuario);
+    this.userSubject.next(usuario);
   }
 
   private readUser(): Usuario | null {
