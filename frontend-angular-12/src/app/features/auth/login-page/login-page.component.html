@@ -53,14 +53,17 @@
           <label class="field">
             <span class="field-label">CONTRASEÑA</span>
             <input
-              class="field-input"
-              type="password"
-              name="password"
-              [(ngModel)]="password"
-              autocomplete="current-password"
-              spellcheck="false"
-              placeholder="CLAVE DE ACCESO"
-            />
+                          class="field-input"
+                          type="password"
+                          name="password"
+                          [(ngModel)]="password"
+                          autocomplete="off"
+                          data-1p-ignore="true"
+                          data-lpignore="true"
+                          data-bwignore="true"
+                          spellcheck="false"
+                          placeholder="CLAVE DE ACCESO"
+                        />
           </label>
 
           <p *ngIf="error" class="error" role="alert">{{ error }}</p>

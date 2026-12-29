@@ -1,35 +1,65 @@
 package api.security;
 
-import javax.crypto.Mac;
-import javax.crypto.spec.SecretKeySpec;
+import com.nimbusds.jose.JOSEException;
+import com.nimbusds.jose.JWSAlgorithm;
+import com.nimbusds.jose.JWSHeader;
+import com.nimbusds.jose.crypto.MACSigner;
+import com.nimbusds.jose.crypto.MACVerifier;
+import com.nimbusds.jwt.JWTClaimsSet;
+import com.nimbusds.jwt.SignedJWT;
 import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
 import java.time.Instant;
-import java.util.Base64;
-import java.util.HashMap;
+import java.util.Date;
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 
 /**
- * Emisor/validador de JWT HS256 sin dependencias externas.
- * Header y payload van en Base64URL JSON; la firma es HMAC-SHA256 sobre
- * {@code header.payload}. Claims: {@code sub} (codigo de usuario), {@code name},
- * {@code rol}, {@code perms} (permisos RBAC separados por espacio) y
- * {@code iat} / {@code exp}. {@code perms} viaja como string plano porque el
- * parser mínimo solo maneja escalares.
+ * Emisor/validador de JWT HS256 con Nimbus JOSE+JWT.
+ *
+ * <p>El parser mínimo propio se reemplaza por la librería estándar: valida la
+ * firma con {@code MACVerifier}, rechaza cualquier algoritmo distinto de
+ * {@code HS256} (incluido {@code none}) y exige emisor y audiencia. Claims:
+ * {@code sub}, {@code name}, {@code rol}, {@code perms} (permisos RBAC
+ * separados por espacio), {@code jti}, {@code iat}/{@code exp} y los nuevos
+ * {@code iss}/{@code aud}.</p>
  */
 public final class JwtUtil {
 
-    private static final String HEADER = Base64.getUrlEncoder().withoutPadding()
-            .encodeToString("{\"alg\":\"HS256\",\"typ\":\"JWT\"}".getBytes(StandardCharsets.UTF_8));
+    private static final JWSAlgorithm ALGORITHM = JWSAlgorithm.HS256;
 
     private final byte[] secret;
+    private final String issuer;
+    private final String audience;
+    private final MACSigner signer;
+    private final MACVerifier verifier;
 
     public JwtUtil(String secret) {
+        this(secret, "SAS_ODONTOLOGIA", "saas-clinica-api");
+    }
+
+    public JwtUtil(String secret, String issuer, String audience) {
         if (secret == null || secret.length() < 16) {
             throw new IllegalArgumentException("JWT secret debe tener al menos 16 caracteres");
         }
+        if (issuer == null || issuer.isBlank()) {
+            throw new IllegalArgumentException("JWT issuer es obligatorio");
+        }
+        if (audience == null || audience.isBlank()) {
+            throw new IllegalArgumentException("JWT audience es obligatoria");
+        }
         this.secret = secret.getBytes(StandardCharsets.UTF_8);
+        this.issuer = issuer;
+        this.audience = audience;
+        var key = new javax.crypto.spec.SecretKeySpec(this.secret, "HmacSHA256");
+                try {
+                    this.signer = new MACSigner(key);
+                    this.verifier = new MACVerifier(key);
+                } catch (Exception e) {
+                    throw new IllegalArgumentException("Clave JWT inválida", e);
+                }
     }
 
     public String create(String subject, String name, String rol, long ttlMillis) {
@@ -41,110 +71,82 @@ public final class JwtUtil {
     }
 
     public String create(String subject, String name, String rol, String perms, long ttlMillis, String jti) {
-        long now = Instant.now().getEpochSecond();
-        Map<String, Object> claims = new HashMap<>();
-        claims.put("sub", subject);
-        claims.put("name", name);
-        claims.put("rol", rol);
-        claims.put("perms", perms == null ? "" : perms);
-        claims.put("jti", jti == null ? "" : jti);
-        claims.put("iat", now);
-        claims.put("exp", now + ttlMillis / 1000);
-        String payload = Base64.getUrlEncoder().withoutPadding()
-                .encodeToString(toJson(claims).getBytes(StandardCharsets.UTF_8));
-        String signingInput = HEADER + "." + payload;
-        return signingInput + "." + sign(signingInput);
+        Instant now = Instant.now();
+        String jtiFinal = (jti == null || jti.isBlank()) ? UUID.randomUUID().toString() : jti;
+        JWTClaimsSet claims = new JWTClaimsSet.Builder()
+                .subject(subject)
+                .claim("name", name)
+                .claim("rol", rol)
+                .claim("perms", perms == null ? "" : perms)
+                                .claim("jti", jtiFinal)
+                .issueTime(Date.from(now))
+                .expirationTime(Date.from(now.plusMillis(ttlMillis)))
+                .issuer(issuer)
+                .audience(List.of(audience))
+                .build();
+        SignedJWT jwt = new SignedJWT(new JWSHeader(ALGORITHM), claims);
+        try {
+            jwt.sign(signer);
+        } catch (JOSEException e) {
+            throw new IllegalStateException("No se pudo firmar JWT", e);
+        }
+        return jwt.serialize();
     }
 
     /**
-     * @return claims validados (lanza {@link IllegalArgumentException} si la firma
-     *         no corresponde o el token expiró).
+     * Valida firma, algoritmo, emisor, audiencia y expiración.
+     *
+     * @return claims normalizados; lanza {@link IllegalArgumentException} si el
+     *         token no es un HS256 emitido por este emisor para esta audiencia.
      */
     public Map<String, Object> parse(String token) {
-        String[] parts = token.split("\\.");
-        if (parts.length != 3) {
-            throw new IllegalArgumentException("JWT malformado");
+        SignedJWT jwt;
+        try {
+            jwt = SignedJWT.parse(token);
+        } catch (Exception e) {
+            throw new IllegalArgumentException("JWT malformado", e);
         }
-        String signingInput = parts[0] + "." + parts[1];
-        String expected = sign(signingInput);
-        String actual = parts[2];
-        if (!MessageDigest.isEqual(expected.getBytes(StandardCharsets.UTF_8),
-                actual.getBytes(StandardCharsets.UTF_8))) {
+        if (jwt.getHeader().getAlgorithm() != ALGORITHM) {
+            // Niega alg:none y cualquier otro algoritmo (RS/ES/PS...) antes de
+            // intentar verificar con la clave HMAC.
+            throw new IllegalArgumentException("Algoritmo JWT no permitido");
+        }
+        boolean firmado;
+        try {
+            firmado = jwt.verify(verifier);
+        } catch (JOSEException e) {
+            throw new IllegalArgumentException("Firma JWT inválida", e);
+        }
+        if (!firmado) {
             throw new IllegalArgumentException("Firma JWT inválida");
         }
-        byte[] payload = Base64.getUrlDecoder().decode(parts[1]);
-        Map<String, Object> claims = parseJson(new String(payload, StandardCharsets.UTF_8));
-        long exp = ((Number) claims.get("exp")).longValue();
-        if (Instant.now().getEpochSecond() >= exp) {
+        JWTClaimsSet claims;
+        try {
+            claims = jwt.getJWTClaimsSet();
+        } catch (Exception e) {
+            throw new IllegalArgumentException("Claims JWT inválidos", e);
+        }
+        if (!Objects.equals(issuer, claims.getIssuer())
+                || claims.getAudience() == null
+                || !claims.getAudience().contains(audience)) {
+            throw new IllegalArgumentException("Emisor o audiencia JWT no permitidos");
+        }
+        Date expira = claims.getExpirationTime();
+        if (expira == null || !expira.toInstant().isAfter(Instant.now())) {
             throw new IllegalArgumentException("JWT expirado");
         }
-        return claims;
-    }
 
-    private String sign(String input) {
-        try {
-            Mac mac = Mac.getInstance("HmacSHA256");
-            mac.init(new SecretKeySpec(secret, "HmacSHA256"));
-            return Base64.getUrlEncoder().withoutPadding()
-                    .encodeToString(mac.doFinal(input.getBytes(StandardCharsets.UTF_8)));
-        } catch (Exception e) {
-            throw new IllegalStateException("No se pudo firmar JWT", e);
-        }
-    }
-
-    private static String toJson(Map<String, Object> claims) {
-        StringBuilder sb = new StringBuilder("{");
-        boolean first = true;
-        for (Map.Entry<String, Object> e : claims.entrySet()) {
-            if (!first) {
-                sb.append(",");
-            }
-            first = false;
-            sb.append('"').append(e.getKey()).append("\":");
-            Object v = e.getValue();
-            if (v instanceof Number || v instanceof Boolean) {
-                sb.append(v);
-            } else {
-                sb.append('"').append(v).append('"');
-            }
-        }
-        return sb.append('}').toString();
-    }
-
-    private static Map<String, Object> parseJson(String json) {
-        Map<String, Object> map = new HashMap<>();
-        String body = json.substring(1, json.length() - 1);
-        if (body.isEmpty()) {
-            return map;
-        }
-        for (String pair : splitTopLevel(body)) {
-            int colon = pair.indexOf(':');
-            if (colon < 0) {
-                continue;
-            }
-            String key = pair.substring(0, colon).replace("\"", "").trim();
-            String raw = pair.substring(colon + 1).trim();
-            map.put(key, raw.startsWith("\"") ? raw.substring(1, raw.length() - 1) : Long.parseLong(raw));
-        }
+        Map<String, Object> map = new LinkedHashMap<>();
+        map.put("sub", claims.getSubject());
+        map.put("name", claims.getClaim("name"));
+        map.put("rol", claims.getClaim("rol"));
+        map.put("perms", claims.getClaim("perms"));
+        map.put("jti", claims.getClaim("jti"));
+        Date emitido = claims.getIssueTime();
+        map.put("iat", emitido == null ? null : emitido.toInstant().getEpochSecond());
+        map.put("exp", expira.toInstant().getEpochSecond());
+        map.put("iss", claims.getIssuer());
+        map.put("aud", claims.getAudience());
         return map;
-    }
-
-    private static java.util.List<String> splitTopLevel(String body) {
-        java.util.List<String> parts = new java.util.ArrayList<>();
-        int depth = 0;
-        int start = 0;
-        for (int i = 0; i < body.length(); i++) {
-            char c = body.charAt(i);
-            if (c == '{' || c == '[') {
-                depth++;
-            } else if (c == '}' || c == ']') {
-                depth--;
-            } else if (c == ',' && depth == 0) {
-                parts.add(body.substring(start, i));
-                start = i + 1;
-            }
-        }
-        parts.add(body.substring(start));
-        return parts;
     }
 }

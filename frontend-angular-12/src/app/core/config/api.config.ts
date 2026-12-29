@@ -25,14 +25,38 @@ export const MATRIZ_PUERTOS = [
  * local/ng serve se deriva del primer puerto de la matriz para que no diverja
  * de lo que la app realmente sondea.
  */
-function basePorDefecto(): string {
+function enSpaApp(): boolean {
   try {
     const path = window.location.pathname;
-    if (path === '/app' || path.startsWith('/app/')) {
-      return '/api/v1';
-    }
+    return path === '/app' || path.startsWith('/app/');
   } catch { /* sin window o URL rara: modo local */ }
+  return false;
+}
+
+/** La SPA se sirve bajo /app/ (Spring o proxy de la Estacion). */
+export function esSpaEnApp(): boolean { return enSpaApp(); }
+
+function basePorDefecto(): string {
+  if (enSpaApp()) {
+    return '/api/v1';
+  }
   return `http://localhost:${MATRIZ_PUERTOS[0]}/api/v1`;
+}
+
+// Helper: detecta si una URL apunta a una red privada/no enrutable
+export function esPrivateIP(url: string): boolean {
+  try {
+    const hostname = new URL(url).hostname;
+    return /^(10\.\d{1,3}\.\d{1,3}\.\d{1,3}|172\.1[6-9]\.\d{1,3}\.\d{1,3}|172\.2[0-9]\.\d{1,3}\.\d{1,3}|172\.3[01]\.\d{1,3}\.\d{1,3}|192\.168\.\d{1,3}\.\d{1,3}|169\.254\.\d{1,3}\.\d{1,3})$/.test(hostname);
+  } catch {
+    return false;
+  }
+}
+
+// Bajo /app/ el backend se alcanza por el mismo origen (/api/v1): una IP
+// privada absoluta la bloquearia el navegador (PNA) o romperia la cookie.
+function ignorarBaseAbsoluta(base: string): boolean {
+  return enSpaApp() && esPrivateIP(base);
 }
 
 const DEFAULT_BASE = basePorDefecto();
@@ -47,25 +71,37 @@ function readStored(): string | null {
 export let API_BASE: string = (() => {
   try {
     const qp = new URLSearchParams(window.location.search).get('apiBase');
+    // Si viene por ?apiBase= pero es IP privada, ignórala y usa el default
+    if (qp && ignorarBaseAbsoluta(qp)) {
+      return DEFAULT_BASE;
+    }
     if (qp) { localStorage.setItem(STORAGE_KEY, qp); return qp; }
   } catch {}
-  return readStored() || DEFAULT_BASE;
+  const stored = readStored();
+  // Si hay algo guardado pero es IP privada, usa el default para que la app funcione
+  if (stored && ignorarBaseAbsoluta(stored)) {
+    return DEFAULT_BASE;
+  }
+  return stored || DEFAULT_BASE;
 })();
 
 /** Re-lee la base persistida y actualiza el live binding. */
 export function refrescarApiBase(): string {
   const v = readStored();
-  if (v) { API_BASE = v; }
+  // Mismo blindaje que el arranque: una IP privada guardada/enviada por la
+  // Estacion no debe saltarse el proxy same-origin de /app/.
+  if (v && !ignorarBaseAbsoluta(v)) { API_BASE = v; }
   return API_BASE;
 }
 
 export function getApiBase(): string {
   try {
     const v = localStorage.getItem(STORAGE_KEY);
-    return v || API_BASE;
+    return (v && !ignorarBaseAbsoluta(v)) ? v : API_BASE;
   } catch { return API_BASE; }
 }
 export function setApiBase(base: string): void {
+  if (ignorarBaseAbsoluta(base)) { return; }
   try { localStorage.setItem(STORAGE_KEY, base); } catch {}
 }
 export const IP_SIMULADA = '192.68.1.2';
