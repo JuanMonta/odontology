@@ -55,6 +55,7 @@ HANDOFF.md
 /test-results
 /tests
 /frontend-angular-12/qa
+/qa
 
 # ---------- Logs ----------
 **/logs/
