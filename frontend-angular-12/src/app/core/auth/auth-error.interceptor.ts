@@ -40,9 +40,12 @@ export class AuthErrorInterceptor implements HttpInterceptor {
         const esApi = req.url.startsWith(API_BASE);
         const esLogin = req.url.includes('/auth/login');
         const esLogout = req.url.includes('/auth/logout');
+        // /health es publico: un 401 ahi indica un problema del proxy/servidor,
+        // no una sesion vencida, y no debe abrir el prompt de reingreso.
+        const esHealth = req.url.includes('/health');
         const sesionActiva = this.auth.isLoggedIn();
         const enLogin = this.router.url.startsWith(APP_ROUTES.login);
-        if (err.status === 401 && esApi && !esLogin && !esLogout && sesionActiva && !enLogin) {
+        if (err.status === 401 && esApi && !esLogin && !esLogout && !esHealth && sesionActiva && !enLogin) {
           if (this.esSesionReemplazada(err)) {
             return this.bouncePorReemplazo(err);
           }
